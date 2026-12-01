@@ -101,7 +101,7 @@ test("R3: a uses edge to an orphan is listed by its name, without a node", async
 export const Lost = node({ id: "lost", what: "Listed nowhere.", why: "Listed nowhere.", source: [], ports: { run: { kind: "call", purpose: "Run" } } }).edges({});
 `,
   );
-  expect((await scoped(root, "Example")).uses).toEqual([{ name: "Lost", ports: ["run"] }]);
+  expect((await scoped(root, "Example")).uses).toEqual([{ name: "Lost", ports: ["run"], data: [] }]);
 });
 
 test("R6: a path naming no node → its invalid Report; no world → thrown", async () => {
@@ -190,4 +190,26 @@ test("R9: a mistyped entity path suggests the entity; a path going on below one 
     `no node 'Greetin'; did you mean \`nuhokai tree Greeting --path ${root}\`?`,
   );
   expect(await refusal(root, "Greeting/x")).toBe("no node 'Greeting/x': Greeting is an entity, which holds nothing");
+});
+
+test("R9: a use of a dome's data port works with the entity it leads to, as check and the map say", async () => {
+  const root = await example('["src/**"]');
+  const file = join(root, "nuhokai/example.ts");
+  writeFileSync(
+    file,
+    `${readFileSync(file, "utf8").replace("uses: () => [later]", "uses: () => [later, Model.greetings]")}export const Model = node({ id: "model", what: "M.", why: "M.", source: [], children: [Greeting], ports: { greetings: Greeting.data } }).edges({});
+`,
+  );
+  const index = join(root, "nuhokai/index.ts");
+  writeFileSync(
+    index,
+    readFileSync(index, "utf8")
+      .replace("Example, Greeting", "Example, Model")
+      .replace("children: [Example, Greeting]", "children: [Example, Model]"),
+  );
+  const [model] = (await scoped(root, "Example")).uses;
+  expect(model?.name).toBe("Model");
+  expect(model?.data.map((use) => [use.port, use.entity.path, use.fields])).toEqual([
+    ["greetings", "Model/Greeting", "to: the name greeted; text: the words said"],
+  ]);
 });

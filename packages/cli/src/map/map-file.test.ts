@@ -51,6 +51,7 @@ function oneNode(what: string): LoadedWorld {
     id: "w",
     nodes: [
       {
+        kind: "node",
         index: 0,
         spec: {
           schema: "nuhokai/node@1",

@@ -3,6 +3,8 @@ import type { Decision, Port, Requirement, TestCase } from "@nuhokai/world/node-
 import type { LoadedEntity, LoadedNode, LoadedWorld } from "../load/load-world.ts";
 import { deprecationsOfUse } from "../shared/deprecation.ts";
 import { oneLine } from "../shared/failure.ts";
+import { leadOf } from "../shared/port-path.ts";
+import { SHAPE_KEYS, shapeWords } from "../shared/shapes.ts";
 
 /** What a spec item is, as the prompt names it. */
 type SpecItemKind =
@@ -46,10 +48,22 @@ export interface Target {
   /** The target entity, when the edge uses an entity's data port. */
   readonly entity?: LoadedEntity;
   /**
+   * The entities the use works with directly (R9): the target entity's data port, or each data port of the target
+   * node leading to an entity down a dome's ports (PortPath), with the port used and the entity's fields in words.
+   */
+  readonly data: readonly DataUse[];
+  /**
    * The deprecations its use meets (R7): the target's own or its dome's, or a node a used port leads to; each by the
    * path of the node carrying the note. Absent when it meets none.
    */
   readonly deprecated?: readonly { readonly by: string; readonly note: string }[];
+}
+
+/** An entity a use works with directly: through which port, and its fields in one line (fieldsText). */
+export interface DataUse {
+  readonly port: string;
+  readonly entity: LoadedEntity;
+  readonly fields: string;
 }
 
 /** A value as a list, empty when it is none: an unchecked world may hold anything. */
@@ -63,32 +77,42 @@ function textOf(value: unknown): string {
 }
 
 /**
- * A shape as text, each entity it names by name with its path and what in brackets (R8): `cart lines of OrderLine
- * (Shop/OrderLine: One product and its quantity.)`; one the world never reaches by its id. An unchecked world may hold
- * anything: what is no shape is no text.
+ * How a shape names an entity in the prompt (R8): its name, then its path and what in brackets, `OrderLine
+ * (Shop/OrderLine: One product and its quantity.)`; one the world never reaches by its id.
  */
-export function shapeText(world: LoadedWorld, shape: unknown): string {
-  if (typeof shape === "string") return shape;
-  return listOf<unknown>(shape)
-    .map((part) => {
-      if (typeof part === "string") return part;
-      const id = textOf((part as { entity?: unknown } | null)?.entity);
-      const entity = world.entities.find((at) => at.spec.id === id);
-      return entity ? `${entity.spec.name} (${entity.path}: ${textOf(entity.spec.what)})` : id;
-    })
-    .join(" ");
+function entityWords(world: LoadedWorld): (id: string) => string {
+  const byId = new Map(world.entities.map((entity) => [entity.spec.id, entity]));
+  return (id) => {
+    const entity = byId.get(id);
+    return entity ? `${entity.spec.name} (${entity.path}: ${textOf(entity.spec.what)})` : id;
+  };
 }
 
-/** A port's fields a review holds code to, one line each below the port (R1), its shapes as shapeText words them. */
+/** A shape in words, its entities as entityWords names them (R8). */
+export function shapeText(world: LoadedWorld, shape: unknown): string {
+  return shapeWords(shape, entityWords(world));
+}
+
+/** An entity's fields in one line (R9): `id: stable; buyer: Buyer (Buyer: …)`. */
+export function fieldsText(world: LoadedWorld, fields: unknown): string {
+  const words = entityWords(world);
+  return listOf<{ name?: unknown; shape?: unknown }>(fields)
+    .map((field) => `${String(field?.name)}: ${shapeWords(field?.shape, words)}`)
+    .join("; ");
+}
+
+/** A port's fields a review holds code to, one line each below the port (R1), its shapes in words (R8). */
 function portDetails(world: LoadedWorld, port: Port): string[] {
   const fields = port as unknown as Partial<Record<string, unknown>>;
+  const words = entityWords(world);
   const details: string[] = [];
-  const shaped = (value: unknown) => typeof value === "string" || Array.isArray(value);
-  for (const key of ["input", "output"]) {
-    if (shaped(fields[key])) details.push(`${key}: ${shapeText(world, fields[key])}`);
+  for (const key of SHAPE_KEYS) {
+    if (key === "errors") {
+      for (const error of listOf<unknown>(fields.errors)) details.push(`error: ${shapeWords(error, words)}`);
+    } else if (typeof fields[key] === "string" || Array.isArray(fields[key])) {
+      details.push(`${key}: ${shapeWords(fields[key], words)}`);
+    }
   }
-  for (const error of listOf<unknown>(fields.errors)) details.push(`error: ${shapeText(world, error)}`);
-  if (shaped(fields.payload)) details.push(`payload: ${shapeText(world, fields.payload)}`);
   if (typeof fields.transport === "string") details.push(`transport: ${fields.transport}`);
   return details;
 }
@@ -111,11 +135,22 @@ export function targets(world: LoadedWorld, position: number): Target[] {
     const ports = listOf<string>(edges[at]?.port);
     const used = target ?? entity;
     const deprecated = used ? deprecationsOfUse(world, used, ports) : [];
+    // R9: what it works with directly: the entity's own data port, else each port leading to an entity.
+    const reached = entity
+      ? [{ port: "data", entity }]
+      : target
+        ? ports.flatMap((port) => {
+            const lead = leadOf(world, target, port).entity;
+            return lead ? [{ port, entity: lead }] : [];
+          })
+        : [];
+    const data = reached.map((use) => ({ ...use, fields: fieldsText(world, use.entity.spec.fields) }));
     return {
       name,
       ports,
       ...(target ? { node: target } : {}),
       ...(entity ? { entity } : {}),
+      data,
       ...(deprecated.length > 0 ? { deprecated: deprecated.map(({ by, note }) => ({ by: by.path, note })) } : {}),
     };
   });
@@ -236,13 +271,7 @@ export function find(items: readonly SpecItem[], ref: string): SpecItem | undefi
   return items.find((item) => oneLine(item.ref) === ref);
 }
 
-/** Whether uses edges include an entity's data port: the prompt then says what that allows. */
+/** Whether uses edges work with an entity directly (R9): the prompt then says what that allows. */
 export function usesData(uses: readonly Target[]): boolean {
-  return uses.some((target) => target.entity !== undefined);
-}
-
-/** An entity's fields in one line, for the prompt's dependencies: `id: stable; buyer: Buyer (Buyer: …)`. */
-export function fieldsText(world: LoadedWorld, fields: unknown): string {
-  const list = Array.isArray(fields) ? (fields as { name?: unknown; shape?: unknown }[]) : [];
-  return list.map((field) => `${String(field?.name)}: ${shapeText(world, field?.shape)}`).join("; ");
+  return uses.some((target) => target.data.length > 0);
 }

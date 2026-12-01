@@ -15,7 +15,7 @@ import type { SourceFile } from "typescript/unstable/ast";
 import { checkerPath, withChecker } from "../shared/checker-client.ts";
 import { errorLine, oneLine } from "../shared/failure.ts";
 import { requireWorld } from "../shared/inspect.ts";
-import { nameNodes } from "../shared/node-path.ts";
+import { type ComponentRef, joinPath, nameNodes } from "../shared/node-path.ts";
 import { isInside, nameInWorld, WORLD_GENERATED_DIR, WORLD_INDEX } from "../shared/world-path.ts";
 import {
   type At,
@@ -92,9 +92,9 @@ export interface SpecPlaces {
 
 /**
  * A uses edge's target: a node or an entity (by its data port), by position in `nodes` or `entities`; null for one
- * the walk never reaches, an orphan (R14).
+ * the walk never reaches, an orphan (R14, R18).
  */
-export type UseTarget = { readonly node: number } | { readonly entity: number } | null;
+export type UseTarget = ComponentRef | null;
 
 /** Where an entity's items were written in its file, by line: what, why and each field, in order. */
 export interface EntityPlaces {
@@ -103,8 +103,10 @@ export interface EntityPlaces {
   readonly fields: readonly (number | undefined)[];
 }
 
-/** A reachable entity as loaded: its EntitySpec, where it sits in the hierarchy, and where it is defined. */
+/** A reachable entity as loaded: its EntitySpec, where it sits in the hierarchy, and where it is defined (R16). */
 export interface LoadedEntity {
+  /** What it is, so code tells it from a node by this alone. */
+  readonly kind: "entity";
   /** Its position in the world's `entities`. */
   readonly index: number;
   readonly spec: EntitySpec;
@@ -124,6 +126,8 @@ export interface LoadedEntity {
 
 /** A reachable node as loaded: its NodeSpec, where it sits in the hierarchy, and where it is defined. */
 export interface LoadedNode {
+  /** What it is, so code tells it from an entity by this alone. */
+  readonly kind: "node";
   /** Its position in the world's `nodes`. */
   readonly index: number;
   readonly spec: NodeSpec;
@@ -633,30 +637,73 @@ async function entitySpecOf(context: Context, { entity, parent }: PlacedEntity):
 /** Where an entity's what, why and fields were written in `file`, by line. */
 async function entityPlaces(context: Context, entity: EntityV, file: string): Promise<EntityPlaces> {
   const { reader } = context;
-  const line = (at: At | undefined) => (at?.file === file ? at.line : undefined);
   const fields = (await reader.fieldsOf(entity)) ?? {};
-  const what = line(reader.propertyAt(entity.def, "what"));
-  const why = line(reader.propertyAt(entity.def, "why"));
   return {
-    ...(what === undefined ? {} : { what }),
-    ...(why === undefined ? {} : { why }),
-    fields: Object.keys(fields).map((field) => line(reader.propertyAt(fields, field))),
+    ...whatWhyPlaces(reader, entity.def, file),
+    fields: Object.keys(fields).map((field) => lineIn(file, reader.propertyAt(fields, field))),
   };
+}
+
+/** A place's line when it was written in `file`, else undefined: what every place of a spec item is. */
+function lineIn(file: string, at: At | undefined): number | undefined {
+  return at?.file === file ? at.line : undefined;
+}
+
+/** Where a node's or entity's what and why were written in `file`, each left out when written elsewhere (R15, R16). */
+function whatWhyPlaces(reader: Reader, def: Rec, file: string): { what?: number; why?: number } {
+  const what = lineIn(file, reader.propertyAt(def, "what"));
+  const why = lineIn(file, reader.propertyAt(def, "why"));
+  return { ...(what === undefined ? {} : { what }), ...(why === undefined ? {} : { why }) };
+}
+
+/**
+ * R16: the placed entities as loaded, in walk order, each under its parent's position (null at the top level) with its
+ * path as a node's (NodePath), its EntitySpec, file, and where its items were written when that file holds its call;
+ * with each node's entity children and the top-level entities as positions.
+ */
+async function placeEntities(
+  context: Context,
+  placedEntities: readonly PlacedEntity[],
+  position: ReadonlyMap<NodeV, number>,
+  paths: readonly string[],
+): Promise<{ entities: LoadedEntity[]; topEntities: number[]; entityChildren: number[][] }> {
+  const { reader } = context;
+  const topEntities: number[] = [];
+  const entityChildren = paths.map((): number[] => []);
+  const entities: LoadedEntity[] = [];
+  for (const [at, entry] of placedEntities.entries()) {
+    const parent = entry.parent === null ? null : (position.get(entry.parent) ?? null);
+    (parent === null ? topEntities : (entityChildren[parent] ?? [])).push(at);
+    const file = fileOf(context, entry.entity);
+    entities.push({
+      kind: "entity",
+      index: at,
+      spec: await entitySpecOf(context, entry),
+      parent,
+      path: joinPath(parent === null ? undefined : paths[parent], nodeName(context, entry.entity)),
+      file,
+      ...(entry.entity.at.file === file
+        ? {
+            line: entry.entity.at.line,
+            source: reader.sourcePlaces(entry.entity.def, "source", file),
+            places: await entityPlaces(context, entry.entity, file),
+          }
+        : {}),
+    });
+  }
+  return { entities, topEntities, entityChildren };
 }
 
 /** R15: where each of a node's spec items was written in `file`, by line, in the NodeSpec's order. */
 function specPlaces(reader: Reader, { spec, uses }: ReadNode, def: Rec, file: string): SpecPlaces {
-  const line = (at: At | undefined) => (at?.file === file ? at.line : undefined);
+  const line = (at: At | undefined) => lineIn(file, at);
   const items = (key: string) => {
     const list = def[key];
     return Array.isArray(list) ? list.map((_item, index) => line(reader.itemIn(list, index, file))) : [];
   };
   const ports = def.ports;
-  const what = line(reader.propertyAt(def, "what"));
-  const why = line(reader.propertyAt(def, "why"));
   return {
-    ...(what === undefined ? {} : { what }),
-    ...(why === undefined ? {} : { why }),
+    ...whatWhyPlaces(reader, def, file),
     ports: (spec.ports ?? []).map((port) =>
       ports !== null && typeof ports === "object" && !Array.isArray(ports)
         ? line(reader.propertyAt(ports as Rec, port.name))
@@ -722,34 +769,9 @@ async function worldOf(
     (parent === null ? top : (children[parent] ?? [])).push(at);
   });
 
-  // Entities: placed under their parent node, after it in walk order; paths as a node's.
+  // R16: entities under their parent node, after it in walk order; paths as a node's.
   const entityPosition = new Map(placedEntities.map(({ entity }, at) => [entity, at]));
-  const entityParents = placedEntities.map(({ parent }) => (parent === null ? null : (position.get(parent) ?? null)));
-  const topEntities: number[] = [];
-  const entityChildren = placed.map((): number[] => []);
-  entityParents.forEach((parent, at) => {
-    (parent === null ? topEntities : (entityChildren[parent] ?? [])).push(at);
-  });
-  const entities: LoadedEntity[] = [];
-  for (const [at, entry] of placedEntities.entries()) {
-    const file = fileOf(context, entry.entity);
-    const parent = entityParents[at] ?? null;
-    const name = nodeName(context, entry.entity);
-    entities.push({
-      index: at,
-      spec: await entitySpecOf(context, entry),
-      parent,
-      path: parent === null ? name : `${paths[parent]}/${name}`,
-      file,
-      ...(entry.entity.at.file === file
-        ? {
-            line: entry.entity.at.line,
-            source: reader.sourcePlaces(entry.entity.def, "source", file),
-            places: await entityPlaces(context, entry.entity, file),
-          }
-        : {}),
-    });
-  }
+  const { entities, topEntities, entityChildren } = await placeEntities(context, placedEntities, position, paths);
 
   const placeholders = new Map<PlaceholderV, Placeholder>();
   const nodes: LoadedNode[] = [];
@@ -768,6 +790,7 @@ async function worldOf(
     const file = fileOf(context, entry.node);
     const read = await specOf(context, entry, placeholders);
     nodes.push({
+      kind: "node",
       index: at,
       spec: read.spec,
       parent: parents[at] ?? null,

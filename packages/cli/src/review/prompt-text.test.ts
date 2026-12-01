@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { LoadedNode } from "../load/load-world.ts";
 import { render } from "./prompt-text.ts";
 import type { Scope } from "./review-scope.ts";
+import type { DataUse } from "./spec-items.ts";
 
 /** A reachable uses edge target, cut to what the prompt shows of it. */
 const reached = (path: string, spec: { external: boolean; source: string[]; what: string; why?: string }) =>
@@ -9,6 +10,7 @@ const reached = (path: string, spec: { external: boolean; source: string[]; what
 
 /** PrintTree's scope as ReviewScope gives it under the cwd, cut to what the prompt shows. */
 const PRINT_TREE: Scope = {
+  kind: "node",
   node: "Tree/PrintTree",
   specFile: "nuhokai/tree/print-tree.ts",
   items: [
@@ -64,13 +66,15 @@ const PRINT_TREE: Scope = {
         what: "Read nuhokai/.",
         why: "Never runs it.",
       }),
+      data: [],
     },
     {
       name: "Terminal",
       ports: ["print"],
       node: reached("Terminal", { external: true, source: [], what: "Whoever runs nuhokai." }),
+      data: [],
     },
-    { name: "Lost", ports: ["run"] },
+    { name: "Lost", ports: ["run"], data: [] },
   ],
   drafts: [],
 };
@@ -255,36 +259,37 @@ test("R7: a deprecated node is named so with its note, and whose it is; a deprec
   );
 });
 
-test("R9: an entity whose data port the node uses is a dependency with its fields; the prompt says what that allows", () => {
+test("R9: an entity a node works with directly is a dependency with its fields; the prompt says what that allows", () => {
   const order = {
     path: "Shop/Order",
-    spec: {
-      id: "order",
-      name: "Order",
-      what: "A customer's order.",
-      why: "w",
-      source: ["src/order.ts"],
-      fields: [
-        { name: "id", shape: "stable" },
-        { name: "lines", shape: ["one or more", { entity: "line" }] },
-      ],
-    },
-  };
-  const line = { path: "Shop/OrderLine", spec: { id: "line", name: "OrderLine", what: "One line.", fields: [] } };
-  const world = { entities: [order, line] } as unknown as NonNullable<Scope["world"]>;
+    spec: { id: "order", name: "Order", what: "A customer's order.", why: "w", source: ["src/order.ts"], fields: [] },
+  } as unknown as DataUse["entity"];
+  const fields = "id: stable; lines: one or more OrderLine (Shop/OrderLine: One line.)";
+  const shop = reached("Shop", { external: false, source: [], what: "The shop." });
   const scope: Scope = {
     ...PRINT_TREE,
     uses: [
-      { name: "Order", ports: ["data"], entity: order as unknown as NonNullable<Scope["uses"][number]["entity"]> },
+      { name: "Order", ports: ["data"], entity: order, data: [{ port: "data", entity: order, fields }] },
+      // A dome's data port leading to the same entity: the entity below the port that leads to it.
+      { name: "Shop", ports: ["orders"], node: shop, data: [{ port: "orders", entity: order, fields }] },
     ],
-    world,
   };
   const lines = render(".", scope);
+  expect(lines).toContain(`- Shop/Order: data (entity, source src/order.ts): A customer's order. Fields: ${fields}`);
+  expect(lines).toContain("- Shop: orders (no source yet): The shop.");
   expect(lines).toContain(
-    "- Shop/Order: data (entity, source src/order.ts): A customer's order. Fields: id: stable; lines: one or more OrderLine (Shop/OrderLine: One line.)",
+    `  - orders leads to Shop/Order (entity, source src/order.ts): A customer's order. Fields: ${fields}`,
   );
-  expect(
-    lines.some((text) => text.startsWith("An entity's data port means the code works with that entity directly")),
-  ).toBe(true);
-  expect(render(".", PRINT_TREE).some((text) => text.startsWith("An entity's data port"))).toBe(false);
+  expect(lines.some((text) => text.startsWith("A data port means the code works with an entity directly"))).toBe(true);
+  expect(render(".", PRINT_TREE).some((text) => text.startsWith("A data port"))).toBe(false);
+});
+
+test("R9: an entity's review says entity where a node's says node, and what its code may refer to", () => {
+  const lines = render(".", { ...PRINT_TREE, kind: "entity", node: "Shop/Order", uses: [] });
+  expect(lines[0]).toBe("# Review an entity against its spec");
+  expect(lines).toContain("## 2. The entity");
+  expect(lines).toContain("Read each of them whole; these are the entity's code and tests.");
+  expect(lines.some((text) => text.startsWith("An entity has no uses edges"))).toBe(true);
+  expect(lines.some((text) => text.includes("The spec lists no uses edge"))).toBe(false);
+  expect(render(".", PRINT_TREE)[0]).toBe("# Review a node against its spec");
 });

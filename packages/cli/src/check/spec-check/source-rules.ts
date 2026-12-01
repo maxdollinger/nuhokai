@@ -85,17 +85,18 @@ export function checkSourceRules(root: string, world: LoadedWorld, ids: Ids): Fi
   const worldEntries = entriesOf(worldOwner, world.source);
   const covered = worldEntries && new Set(worldEntries.flatMap(({ text, at }) => filesOf(worldOwner, text, at)));
 
-  // Each node's source (SpecCheck R6, R10); the files it matches feed the ownership rule (SpecCheck R7).
+  // Each node's and entity's source (SpecCheck R6, R10); the files a node matches feed the ownership rule (SpecCheck
+  // R7). An entity owns no files (SpecCheck R14): its definition often lies in the source of the node working with it.
   const owners = new Map<string, LoadedNode[]>();
-  for (const node of world.nodes) {
-    if (ids.duplicated.has(node.spec.id)) continue;
+  for (const component of [...world.nodes, ...world.entities]) {
+    if (ids.duplicated.has(component.spec.id)) continue;
     const owner: Owner = {
-      node,
-      ...locate(node),
-      label: node.spec.name,
-      ...(node.source ? { source: node.source } : {}),
+      node: component,
+      ...locate(component),
+      label: component.spec.name,
+      ...(component.source ? { source: component.source } : {}),
     };
-    const entries = entriesOf(owner, (node.spec as { source?: unknown }).source);
+    const entries = entriesOf(owner, (component.spec as { source?: unknown }).source);
     for (const { text: entry, at: where } of entries ?? []) {
       const files = filesOf(owner, entry, where);
       const uncovered = covered && files.find((file) => !covered.has(file));
@@ -107,35 +108,11 @@ export function checkSourceRules(root: string, world: LoadedWorld, ids: Ids): Fi
           where,
         );
       }
+      if (component.kind !== "node") continue;
       for (const file of files) {
         const claimed = owners.get(file) ?? [];
-        if (!claimed.includes(node)) claimed.push(node);
+        if (!claimed.includes(component)) claimed.push(component);
         owners.set(file, claimed);
-      }
-    }
-  }
-
-  // Each entity's source (SpecCheck R6, R10). An entity owns no files (R7): its definition often lies in the source
-  // of the node working with it.
-  for (const entity of world.entities) {
-    if (ids.duplicated.has(entity.spec.id)) continue;
-    const owner: Owner = {
-      node: entity,
-      ...locate(entity),
-      label: entity.spec.name,
-      ...(entity.source ? { source: entity.source } : {}),
-    };
-    for (const { text: entry, at: where } of entriesOf(owner, (entity.spec as { source?: unknown }).source) ?? []) {
-      // As a node's: every entry is held against the files, whatever the world's source is.
-      const files = filesOf(owner, entry, where);
-      const uncovered = covered && files.find((file) => !covered.has(file));
-      if (uncovered !== undefined) {
-        error(
-          owner,
-          `source entry "${entry}" matches ${uncovered}, which is not under the world's source`,
-          `narrow the entry to the world's source, or add the file to the world's source in ${world.definedIn}`,
-          where,
-        );
       }
     }
   }

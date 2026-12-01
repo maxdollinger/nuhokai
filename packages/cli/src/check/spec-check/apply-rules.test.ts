@@ -610,3 +610,13 @@ test("SpecCheck R6: an entity's entries are held against the files even when the
     'error: nuhokai/a.ts:2: Order: source entry "src/missing.ts" matches no file; fix the path or glob, or drop the entry',
   );
 });
+
+test("R13, R9: a field naming a deprecated entity is a warning at the field, none from a deprecated entity", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Old, New, Older", `import { New, Old, Older } from "./a.ts";`),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Old", "old", "{}", 'deprecated: "use New"')}${entityDecl("New", "new", "{ old: Old }")}${entityDecl("Older", "older", "{ old: Old }", 'deprecated: "gone"')}`,
+  });
+  expect(await check(root)).toEqual([
+    "warning: nuhokai/a.ts:3: New: New.old names Old, but Old is deprecated: use New; name what the note names instead",
+  ]);
+});

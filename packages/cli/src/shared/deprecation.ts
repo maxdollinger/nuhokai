@@ -1,6 +1,6 @@
 /** Which deprecation a node, or a use of its ports, is under: the one answer check and review give. Pure. */
-import type { NodeSpec, Port } from "@nuhokai/world/node-spec";
 import type { LoadedEntity, LoadedNode, LoadedWorld } from "../load/load-world.ts";
+import { leadOf } from "./port-path.ts";
 
 /** A deprecation: the note, and the node or entity that carries it. */
 export interface Deprecation {
@@ -30,45 +30,6 @@ export function deprecationOf(world: LoadedWorld, node: LoadedNode | LoadedEntit
   return undefined;
 }
 
-/** Whether a value is a loaded entity, not a node: entities have no children. */
-export function isEntity(value: LoadedNode | LoadedEntity): value is LoadedEntity {
-  return !("children" in value);
-}
-
-/**
- * The nodes a port of `node` leads through (R2): the node, then down a dome port's delegate to the child that handles
- * it (an entity child for a data port, where the path ends), or to the contract an inherited port comes from, until a
- * node declares the port itself. A port it neither declares nor inherits ends at the node; a delegate cycle in an
- * unchecked world ends where it repeats.
- */
-function portPath(world: LoadedWorld, node: LoadedNode, port: string): (LoadedNode | LoadedEntity)[] {
-  const path: (LoadedNode | LoadedEntity)[] = [];
-  let at: LoadedNode | undefined = node;
-  let name = port;
-  while (at && !path.includes(at)) {
-    path.push(at);
-    const declares = (spec: NodeSpec) => (Array.isArray(spec.ports) ? spec.ports : []).find((p) => p?.name === name);
-    const own: Port | undefined = declares(at.spec);
-    if (own?.delegate) {
-      const { to, port: handled } = own.delegate;
-      const entity = at.entities.map((child) => world.entities[child]).find((child) => child?.spec.id === to);
-      if (entity) {
-        path.push(entity);
-        break;
-      }
-      at = at.children.map((child) => world.nodes[child]).find((child) => child?.spec.id === to);
-      name = handled;
-    } else if (own) {
-      at = undefined;
-    } else {
-      at = at.contracts
-        .map((contract) => (contract === null ? undefined : world.nodes[contract]))
-        .find((contract) => contract && declares(contract.spec));
-    }
-  }
-  return path;
-}
-
 /**
  * The deprecations a use of `ports` of `target` meets (R2): per port, the first deprecation along the nodes it leads
  * through, so a dome port delegating to a deprecated child or entity, or an inherited port of a deprecated contract,
@@ -82,9 +43,10 @@ export function deprecationsOfUse(
 ): UseDeprecation[] {
   const met = new Map<LoadedNode | LoadedEntity, UseDeprecation & { ports: string[] }>();
   for (const port of ports) {
-    const deprecation = (isEntity(target) ? [target] : portPath(world, target, port))
-      .map((node) => deprecationOf(world, node))
-      .find((found) => found !== undefined);
+    // A port leads through nodes (PortPath), a data port on to its entity; an entity's own data port is the entity.
+    const lead = target.kind === "entity" ? undefined : leadOf(world, target, port);
+    const along = lead ? [...lead.through, ...(lead.entity ? [lead.entity] : [])] : [target];
+    const deprecation = along.map((node) => deprecationOf(world, node)).find((found) => found !== undefined);
     if (!deprecation) continue;
     const entry = met.get(deprecation.by) ?? { ...deprecation, ports: [] };
     entry.ports.push(port);

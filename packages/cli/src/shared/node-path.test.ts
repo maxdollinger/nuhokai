@@ -9,6 +9,7 @@ function hierarchy(entries: readonly [name: string, parent: number | null, id?: 
   const paths = nameNodes(entries.map(([name, parent]) => ({ name, parent })));
   const nodes = entries.map(
     ([name, parent, id], index): LoadedNode => ({
+      kind: "node",
       index,
       spec: { name, id: id ?? name } as unknown as NodeSpec,
       parent,
@@ -20,7 +21,12 @@ function hierarchy(entries: readonly [name: string, parent: number | null, id?: 
       file: "nuhokai/index.ts",
     }),
   );
-  return { nodes, top: nodes.filter((node) => node.parent === null).map((node) => node.index) };
+  return {
+    nodes,
+    top: nodes.filter((node) => node.parent === null).map((node) => node.index),
+    entities: [],
+    topEntities: [],
+  };
 }
 
 /** The paths nameNodes gives a world's shape. */

@@ -4545,15 +4545,15 @@ if(c.abstract){const dm=new THREE.LineDashedMaterial({color:TH.event,dashSize:0.
 // the nodes inside: small blocks in one row just under the roof; a lane one of them makes starts at its block
 const kids=MAP.children.get(c.node),kr=kids.length>1?rT*0.48:0;
 kids.forEach((k,j)=>{const a=j/kids.length*Math.PI*2+Math.PI/6,x=Math.sin(a)*kr,z=Math.cos(a)*kr;add(at(new THREE.Mesh(new THREE.BoxGeometry(0.2,0.14,0.2),new THREE.MeshBasicMaterial({color:TH.inner})),x,h-0.32,z),false);it.inner[k]={x:x,z:z};});
-// where lanes land on the roof: a spot per port, or the roof's middle when nothing is inside
-it.chips={};(sp.node.ports||[]).forEach((pt,i)=>{const a=Math.PI/6+(i%6)*Math.PI/3,o=rT*Math.cos(Math.PI/6)*(0.72-Math.floor(i/6)*0.25);it.chips[pt.name]=kids.length?{x:Math.sin(a)*o,z:Math.cos(a)*o}:{x:0,z:0};});
+// where lanes land on the roof: a spot per port, or the roof's middle when nothing is inside (nodes or entities: c.parts)
+it.chips={};(sp.node.ports||[]).forEach((pt,i)=>{const a=Math.PI/6+(i%6)*Math.PI/3,o=rT*Math.cos(Math.PI/6)*(0.72-Math.floor(i/6)*0.25);it.chips[pt.name]=c.parts?{x:Math.sin(a)*o,z:Math.cos(a)*o}:{x:0,z:0};});
 // the ground: a dot per node that depends on it, a ring per node it depends on
 const R=sp.rings,a0=rnd(hash(sp.seed))*Math.PI*2;
 const flat=(geo,col,x,z)=>{const m=add(new THREE.Mesh(geo.rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide})),false);m.position.set(x,0.04,z);return m;};
 for(let i=0;i<sp.up;i++){const a=a0+i/sp.up*Math.PI*2;flat(new THREE.CircleGeometry(0.15,14),TH.used,Math.cos(a)*R.rUp,Math.sin(a)*R.rUp);}
 for(let i=0;i<sp.dn;i++){const a=a0+(i+0.5)/sp.dn*Math.PI*2;flat(new THREE.RingGeometry(0.085,0.17,16),TH.dep,Math.cos(a)*R.rDn,Math.sin(a)*R.rDn);}
 if(sp.up||sp.dn)add(loopLine(Math.max(R.rUp,R.rDn),0.035,TH.dotRing,TH.dotRingOp));
-it.sub=(c.abstract?'contract · ':'')+'level '+sp.level+(kids.length?' · '+kids.length+' inside':'');
+it.sub=(c.abstract?'contract · ':'')+'level '+sp.level+(c.parts?' · '+c.parts+' inside':'');
 lab=plainTag(c.name);labY=h+0.35;
 S.labels[sp.id]=c.name+' · '+c.complexity+' · '+it.sub+'\\nClick for details · drag along its ring · double-click to '+(c.dome?'look inside':'centre');}
 else if(sp.kind==='data'){const top=sp.top,h=sp.roof,e=sp.ent;

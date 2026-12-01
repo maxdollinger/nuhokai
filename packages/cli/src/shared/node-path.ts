@@ -1,31 +1,61 @@
 import { CliError } from "./failure.ts";
 import { suggestedCommand } from "./world-path.ts";
 
-/** A node as the hierarchy knows it, by position: its name, parent, children and path. LoadWorld's nodes are these. */
+/**
+ * A node as the hierarchy knows it, by position: its name, parent, children (nodes, then entities) and path.
+ * LoadWorld's nodes are these.
+ */
 export interface HierarchyNode {
+  readonly kind: "node";
   readonly index: number;
   readonly spec: { readonly name: string };
   readonly parent: number | null;
   readonly children: readonly number[];
+  /** Its direct entity children's positions in the world's `entities`. */
+  readonly entities: readonly number[];
   readonly path: string;
 }
 
 /** An entity as the hierarchy knows it, by position: its name, parent node and path. LoadWorld's entities are these. */
 export interface HierarchyEntity {
+  readonly kind: "entity";
+  readonly index: number;
   readonly spec: { readonly name: string };
   readonly parent: number | null;
   readonly path: string;
 }
 
-/** A world's hierarchy: its nodes by position, and the top level's positions; its entities, when it has any. */
+/** A world's hierarchy: its nodes and entities by position, and the top level's positions of each. */
 export interface Hierarchy<N extends HierarchyNode = HierarchyNode> {
   readonly nodes: readonly N[];
   readonly top: readonly number[];
-  readonly entities?: readonly HierarchyEntity[];
+  readonly entities: readonly HierarchyEntity[];
+  readonly topEntities: readonly number[];
 }
 
-/** What a path names: a node or an entity, by position in `nodes` or `entities`. */
-export type Found = { readonly node: number } | { readonly entity: number };
+/** A node or an entity, by position in the world's `nodes` or `entities`: what a path names, what a uses edge reaches. */
+export type ComponentRef = { readonly node: number } | { readonly entity: number };
+
+/** What a path names (NodePath R6). */
+export type Found = ComponentRef;
+
+/**
+ * Whether a node is a dome: it holds nodes or entities. The one answer to the format's rule that a node holding
+ * anything, an entity included, is a dome.
+ */
+export function isDome(node: { readonly children: readonly number[]; readonly entities: readonly number[] }): boolean {
+  return partsOf(node) > 0;
+}
+
+/** How many components a node holds directly: its nodes and its entities. */
+export function partsOf(node: { readonly children: readonly number[]; readonly entities: readonly number[] }): number {
+  return node.children.length + node.entities.length;
+}
+
+/** A component's path: its parent's path and its name joined with `/`, its name alone at the top level (NodePath R1). */
+export function joinPath(parentPath: string | undefined, name: string): string {
+  return parentPath === undefined ? name : `${parentPath}/${name}`;
+}
 
 /** One child in a path's walk: a node, which may hold more, or an entity, which holds nothing. */
 interface Member {
@@ -54,16 +84,18 @@ export function isAncestor(world: Hierarchy, ancestor: HierarchyNode, node: Hier
  */
 export function nameNodes(nodes: readonly { readonly name: string; readonly parent: number | null }[]): string[] {
   const paths: string[] = [];
-  for (const { name, parent } of nodes) paths.push(parent === null ? name : `${paths[parent]}/${name}`);
+  for (const { name, parent } of nodes) paths.push(joinPath(parent === null ? undefined : paths[parent], name));
   return paths;
 }
 
 /** The children of a node, or the top level for null: its nodes in list order, then its entities, as Tree prints them. */
 function membersOf(world: Hierarchy, parent: number | null): Member[] {
   const nodes = childrenOf(world, parent).map((node): Member => ({ name: node.spec.name, path: node.path, node }));
-  const entities = (world.entities ?? []).flatMap((entity, index): Member[] =>
-    entity.parent === parent ? [{ name: entity.spec.name, path: entity.path, entity: index }] : [],
-  );
+  const positions = parent === null ? world.topEntities : (world.nodes[parent]?.entities ?? []);
+  const entities = positions.flatMap((index): Member[] => {
+    const entity = world.entities[index];
+    return entity ? [{ name: entity.spec.name, path: entity.path, entity: index }] : [];
+  });
   return [...nodes, ...entities];
 }
 
@@ -111,7 +143,7 @@ export function findComponent(world: Hierarchy, typed: string, root: string): Fo
       parent = match.node;
       continue;
     }
-    if ([...world.nodes, ...(world.entities ?? [])].some((known) => known.path === path)) {
+    if ([...world.nodes, ...world.entities].some((known) => known.path === path)) {
       throw new CliError(`no node '${typed}': a name on it holds /, which a node path cannot address; rename the node`);
     }
     const names = (members: readonly Member[]) => members.map((member) => member.name);

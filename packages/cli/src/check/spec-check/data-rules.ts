@@ -1,8 +1,10 @@
-import type { NodeSpec, Port, Shape } from "@nuhokai/world/node-spec";
+import type { NodeSpec } from "@nuhokai/world/node-spec";
 import type { Listing, LoadedEntity, LoadedNode, LoadedWorld } from "../../load/load-world.ts";
 import { deprecationOf, deprecationsOfUse } from "../../shared/deprecation.ts";
-import { type Finding, locate, nodeError } from "../../shared/diagnostics.ts";
-import { childrenOf, isAncestor } from "../../shared/node-path.ts";
+import { type Finding, locate, nodeError, nodeWarning } from "../../shared/diagnostics.ts";
+import { childrenOf, isAncestor, isDome } from "../../shared/node-path.ts";
+import { leadOf } from "../../shared/port-path.ts";
+import { entityIdsIn, entityIdsOfPort } from "../../shared/shapes.ts";
 import type { Ids } from "./ids.ts";
 
 /** Where a node is listed: the file of the list, and how a message names that list. */
@@ -145,24 +147,16 @@ function usesEdge(node: LoadedNode, target: string, ports: readonly string[]): s
   return `${node.spec.name} uses ${ports.map((port) => `${target}.${port}`).join(", ")}`;
 }
 
-/** SpecCheck R3: a uses edge targets a sibling or an ancestor's sibling, top level included; never a node inside one. */
+/**
+ * SpecCheck R3: a uses edge targets a sibling or an ancestor's sibling, top level included; never a node inside one.
+ * An entity's data port likewise: the entity is in scope as a node there would be.
+ */
 function scope(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
   const findings: Finding[] = [];
   const error = (rule: string, fix: string) => findings.push(nodeError(node, rule, fix));
   for (const edge of node.spec.edges ?? []) {
     if (edge.kind !== "uses" || ids.duplicated.has(edge.to)) continue;
-    const entity = ids.entityById(edge.to);
-    if (entity) {
-      // SpecCheck R3 for an entity's data port: the entity is a sibling of the node or of an ancestor.
-      if (inScope(world, node, entity)) continue;
-      const parent = parentOf(world, entity);
-      error(
-        `${usesEdge(node, entity.spec.name, edge.port)}, but ${entity.path} is inside ${parent?.path ?? "another node"}; a node uses only its siblings and its ancestors' siblings`,
-        `expose its data port through ${parent?.spec.name ?? "its parent"}'s ports and use that, or move ${entity.spec.name} up`,
-      );
-      continue;
-    }
-    const target = ids.byId(edge.to);
+    const target = ids.byId(edge.to) ?? ids.entityById(edge.to);
     if (!target) {
       const name = orphanName(world, edge.to);
       error(
@@ -173,17 +167,20 @@ function scope(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
     }
     if (inScope(world, node, target)) continue;
     const edgeName = usesEdge(node, target.spec.name, edge.port);
-    if (target === node || isAncestor(world, target, node)) {
+    if (target === node || (target.kind === "node" && isAncestor(world, target, node))) {
       error(
         `${edgeName}, ${target === node ? "its own port" : "a port of its own ancestor"}; a node uses only its siblings and its ancestors' siblings`,
         "use the port of a sibling instead, or drop the edge",
       );
       continue;
     }
-    const parent = target.parent === null ? undefined : world.nodes[target.parent];
+    const parent = parentOf(world, target);
+    const dome = parent?.spec.name ?? "its parent";
     error(
       `${edgeName}, but ${target.path} is inside ${parent?.path ?? "another node"}; a node uses only its siblings and its ancestors' siblings`,
-      `expose the port through ${parent?.spec.name ?? "its parent"}'s ports and use that, or move ${node.spec.name} into ${parent?.spec.name ?? "that dome"}`,
+      target.kind === "entity"
+        ? `expose its data port through ${dome}'s ports and use that, or move ${target.spec.name} up`
+        : `expose the port through ${dome}'s ports and use that, or move ${node.spec.name} into ${parent?.spec.name ?? "that dome"}`,
     );
   }
   return findings;
@@ -234,8 +231,7 @@ function formatRules(world: LoadedWorld, _ids: Ids, node: LoadedNode): Finding[]
   const spec = node.spec;
   const findings: Finding[] = [];
   const error = (rule: string, fix: string) => findings.push(nodeError(node, rule, fix));
-  // Entity children make a dome too.
-  const isDome = childrenOf(world, node.index).length > 0 || node.entities.length > 0;
+  const dome = isDome(node);
   const usesSomething =
     (spec.edges ?? []).some((edge) => edge.kind === "uses") ||
     world.placeholders.some((placeholder) => placeholder.users.includes(spec.id));
@@ -245,15 +241,15 @@ function formatRules(world: LoadedWorld, _ids: Ids, node: LoadedNode): Finding[]
   if (spec.abstract && implementsSomething) {
     error("an abstract node implements a contract", "drop its implements, or make it not abstract");
   }
-  if (spec.abstract && isDome) error("an abstract node has children", "move its children out, or make it not abstract");
-  if (spec.external && isDome) error("an external node has children", "move its children out, or make it not external");
+  if (spec.abstract && dome) error("an abstract node has children", "move its children out, or make it not abstract");
+  if (spec.external && dome) error("an external node has children", "move its children out, or make it not external");
   if (spec.external && node.parent !== null) {
     error("an external node is not at the top level", "list it in the world's children, or make it not external");
   }
   if (spec.externalType !== undefined && !spec.external) {
     error("externalType is set on a node that is not external", "drop externalType, or make the node external");
   }
-  if (isDome && !spec.abstract && usesSomething) {
+  if (dome && !spec.abstract && usesSomething) {
     error("a dome has uses edges; its behavior is its children", "move the uses to the child that needs them");
   }
   /** A field that must be a list of objects, as [position, object]; anything else is an error, never a crash. */
@@ -360,8 +356,8 @@ function whatAndWhy(node: LoadedNode | LoadedEntity, typeErrors: boolean): Findi
   const what: unknown = node.spec.what;
   const why: unknown = node.spec.why;
   // An entity is never external: its why has no exception. Its findings name it an entity, with data examples.
-  const entity = !("external" in node.spec);
-  const external = !entity && (node.spec as NodeSpec).external;
+  const entity = node.kind === "entity";
+  const external = node.kind === "node" && node.spec.external;
   const noun = entity ? "entity" : "node";
   const whatExample = entity ? "A customer's order: its lines and totals." : "Counts what is on the shelf.";
   const whyExample = entity ? "The one record of what was bought." : "So Orders never oversells.";
@@ -428,7 +424,7 @@ function deprecations(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[]
     const target = ids.byId(edge.to) ?? (edge.kind === "uses" ? ids.entityById(edge.to) : undefined);
     if (!target) continue;
     if (edge.kind === "implements") {
-      if (!("children" in target)) continue;
+      if (target.kind !== "node") continue;
       const deprecation = deprecationOf(world, target);
       if (deprecation) {
         warn(
@@ -452,74 +448,25 @@ function deprecations(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[]
 
 // ─── Entities ────────────────────────────────────────────────────────────
 
-/** The entity ids a shape names, each once, in order; an unchecked world may hold anything. */
-function namedIn(shape: unknown): string[] {
-  const ids: string[] = [];
-  for (const part of Array.isArray(shape) ? shape : []) {
-    const id: unknown = part !== null && typeof part === "object" ? (part as { entity?: unknown }).entity : undefined;
-    if (typeof id === "string" && !ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
-
-/** The entity ids a port's shapes name: input, output, each error, payload. */
-function namedByPort(port: Port | undefined): string[] {
-  if (!port) return [];
-  const fields = port as unknown as Record<string, unknown>;
-  const errors = Array.isArray(fields.errors) ? fields.errors : [];
-  return [...new Set([fields.input, fields.output, ...errors, fields.payload].flatMap(namedIn))];
-}
-
-/** A node's port by name: its own, else one it inherits from a contract it implements. */
-function portOf(world: LoadedWorld, node: LoadedNode, name: string): Port | undefined {
-  const declares = (spec: NodeSpec) => (Array.isArray(spec.ports) ? spec.ports : []).find((p) => p?.name === name);
-  const own = declares(node.spec);
-  if (own) return own;
-  for (const contract of node.contracts) {
-    const inherited = contract === null ? undefined : world.nodes[contract];
-    const port = inherited && declares(inherited.spec);
-    if (port) return port;
-  }
-  return undefined;
-}
-
-/**
- * The entity ids a use of `port` of `node` passes: those its shapes name, and for a data port the entity it leads
- * to, down a dome port's delegate. A delegate cycle in an unchecked world ends where it repeats.
- */
-function passedBy(world: LoadedWorld, node: LoadedNode, port: string, seen = new Set<string>()): string[] {
-  const key = `${node.index} ${port}`;
-  if (seen.has(key)) return [];
-  seen.add(key);
-  const found = portOf(world, node, port);
-  const passed = namedByPort(found);
-  if (found?.kind === "data" && found.delegate) {
-    const { to, port: handled } = found.delegate;
-    const entity = node.entities.map((child) => world.entities[child]).find((child) => child?.spec.id === to);
-    if (entity) passed.push(entity.spec.id);
-    const child = node.children.map((index) => world.nodes[index]).find((at) => at?.spec.id === to);
-    if (child) passed.push(...passedBy(world, child, handled, seen));
-  }
-  return passed;
-}
-
 /**
  * SpecCheck R13: the entities a node may name in its port shapes besides those in its scope: those passed by the
- * ports it uses (a data port's entity among them) and by the ports it inherits from contracts it implements.
+ * ports it uses (named by the port's shapes, or the entity a data port leads to, PortPath) and by the ports it
+ * inherits from contracts it implements. An entity's own data port needs no entry: an in-scope one is in scope, and
+ * an out-of-scope one is R3's error.
  */
 function passedTo(world: LoadedWorld, ids: Ids, node: LoadedNode): Set<string> {
   const passed = new Set<string>();
   for (const edge of node.spec.edges ?? []) {
+    const target = ids.byId(edge.to);
+    if (!target) continue;
     if (edge.kind === "uses") {
-      // An entity's data port passes it only from within scope; out of scope, the edge is R3's error.
-      const entity = ids.entityById(edge.to);
-      if (entity && inScope(world, node, entity)) passed.add(entity.spec.id);
-      const target = ids.byId(edge.to);
-      for (const port of target ? edge.port : [])
-        for (const id of passedBy(world, target as LoadedNode, port)) passed.add(id);
+      for (const port of edge.port) {
+        const lead = leadOf(world, target, port);
+        for (const id of entityIdsOfPort(lead.port)) passed.add(id);
+        if (lead.entity) passed.add(lead.entity.spec.id);
+      }
     } else {
-      const contract = ids.byId(edge.to);
-      for (const port of contract?.spec.ports ?? []) for (const id of namedByPort(port)) passed.add(id);
+      for (const port of target.spec.ports ?? []) for (const id of entityIdsOfPort(port)) passed.add(id);
     }
   }
   return passed;
@@ -530,6 +477,43 @@ function entityPlace(world: LoadedWorld, entity: LoadedEntity): string {
   const parent = parentOf(world, entity);
   return parent ? `${entity.path} is inside ${parent.path}` : `${entity.path} is at the top level`;
 }
+
+/** SpecCheck R2, R9: an entity named in a shape that the world never reaches, as an error at the item naming it. */
+function unreached(
+  world: LoadedWorld,
+  subject: LoadedNode | LoadedEntity,
+  name: string,
+  id: string,
+  at: Line,
+): Finding {
+  const orphan = orphanName(world, id);
+  return nodeError(
+    subject,
+    `${name} names ${orphan}, which is not reachable from the world`,
+    `list ${orphan} in the world or in a dome in scope, or name another entity`,
+    at,
+  );
+}
+
+/**
+ * SpecCheck R9 for a shape: naming a deprecated entity is a warning at the item naming it, unless the one naming it
+ * is under a deprecation itself; none otherwise.
+ */
+function namesDeprecated(
+  world: LoadedWorld,
+  subject: LoadedNode | LoadedEntity,
+  name: string,
+  entity: LoadedEntity,
+  at: Line,
+): Finding[] {
+  const deprecation = deprecationOf(world, entity);
+  if (!deprecation || deprecationOf(world, subject)) return [];
+  const rule = `${name} names ${entity.spec.name}, but ${deprecation.by.path} is deprecated: ${deprecation.note}`;
+  return [nodeWarning(subject, rule, "name what the note names instead", at)];
+}
+
+/** Where an item of a node or entity was written: at its line, else at the node() or entity() call. */
+type Line = { readonly file: string; readonly line?: number | undefined };
 
 /**
  * SpecCheck R13, R2, R9 for a node's port shapes: each entity named is reachable and visible to the node (in its uses
@@ -544,74 +528,58 @@ function portShapes(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
     if (!port || port.delegate) continue;
     const at = { file: node.file, line: node.places?.ports[index] ?? node.line };
     const name = `${node.spec.name}.${port.name}`;
-    for (const id of namedByPort(port)) {
+    for (const id of entityIdsOfPort(port)) {
       if (ids.duplicated.has(id)) continue;
       const entity = ids.entityById(id);
       if (!entity) {
-        const orphan = orphanName(world, id);
-        findings.push({
-          severity: "error",
-          ...locate(at),
-          node: node.path,
-          rule: `${name} names ${orphan}, which is not reachable from the world`,
-          fix: `list ${orphan} in the world or in a dome in scope, or name another entity`,
-        });
+        findings.push(unreached(world, node, name, id, at));
         continue;
       }
       passed ??= passedTo(world, ids, node);
       if (!inScope(world, node, entity) && !passed.has(id)) {
         const parent = parentOf(world, entity);
-        findings.push({
-          severity: "error",
-          ...locate(at),
-          node: node.path,
-          rule: `${name} names ${entity.spec.name}, but ${entityPlace(world, entity)}; a node names only entities among its siblings and its ancestors' siblings, or ones passed by a port it uses`,
-          fix: `use a port of ${parent?.spec.name ?? "its parent"} that passes ${entity.spec.name}, or move ${entity.spec.name} up`,
-        });
+        findings.push(
+          nodeError(
+            node,
+            `${name} names ${entity.spec.name}, but ${entityPlace(world, entity)}; a node names only entities among its siblings and its ancestors' siblings, or ones passed by a port it uses`,
+            `use a port of ${parent?.spec.name ?? "its parent"} that passes ${entity.spec.name}, or move ${entity.spec.name} up`,
+            at,
+          ),
+        );
         continue;
       }
-      const deprecation = deprecationOf(world, entity);
-      if (deprecation && !deprecationOf(world, node)) {
-        findings.push({
-          severity: "warning",
-          ...locate(at),
-          node: node.path,
-          rule: `${name} names ${entity.spec.name}, but ${deprecation.by.path} is deprecated: ${deprecation.note}`,
-          fix: "name what the note names instead",
-        });
-      }
+      findings.push(...namesDeprecated(world, node, name, entity, at));
     }
   }
   return findings;
 }
 
-/** SpecCheck R13 for an entity's fields: each entity named is reachable and in the entity's own scope. At the field. */
+/**
+ * SpecCheck R13, R2, R9 for an entity's fields: each entity named is reachable and in the entity's own scope; naming a
+ * deprecated one is a warning, unless the entity is under a deprecation itself. At the field.
+ */
 function fieldShapes(world: LoadedWorld, ids: Ids, entity: LoadedEntity): Finding[] {
   const findings: Finding[] = [];
   const fields = Array.isArray(entity.spec.fields) ? entity.spec.fields : [];
   for (const [index, field] of fields.entries()) {
     const at = { file: entity.file, line: entity.places?.fields[index] ?? entity.line };
     const name = `${entity.spec.name}.${String(field?.name)}`;
-    for (const id of namedIn(field?.shape as Shape)) {
+    for (const id of entityIdsIn(field?.shape)) {
       if (ids.duplicated.has(id)) continue;
       const other = ids.entityById(id);
       if (!other) {
-        const orphan = orphanName(world, id);
-        findings.push(
-          nodeError(
-            { ...entity, ...locate(at) },
-            `${name} names ${orphan}, which is not reachable from the world`,
-            `list ${orphan} in the world or in a dome in scope, or name another entity`,
-          ),
-        );
+        findings.push(unreached(world, entity, name, id, at));
       } else if (other !== entity && !inScope(world, entity, other)) {
         findings.push(
           nodeError(
-            { ...entity, ...locate(at) },
+            entity,
             `${name} names ${other.spec.name}, but ${entityPlace(world, other)}; an entity names only entities among its siblings and its ancestors' siblings`,
             `move ${other.spec.name} up to where both can see it, or describe the field in prose`,
+            at,
           ),
         );
+      } else {
+        findings.push(...namesDeprecated(world, entity, name, other, at));
       }
     }
   }
@@ -637,7 +605,7 @@ function fieldNames(entity: LoadedEntity, typeErrors: boolean): Finding[] {
             : undefined;
     if (!reason) continue;
     const at = { file: entity.file, line: entity.places?.fields[index] ?? entity.line };
-    findings.push(nodeError({ ...entity, ...locate(at) }, `field name "${name}" ${reason}`, "rename the field"));
+    findings.push(nodeError(entity, `field name "${name}" ${reason}`, "rename the field", at));
   }
   return findings;
 }
