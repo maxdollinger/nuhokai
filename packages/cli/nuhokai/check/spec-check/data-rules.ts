@@ -3,10 +3,10 @@ import { Deprecation } from "../../deprecation.ts";
 import { Diagnostics } from "../../diagnostics.ts";
 import { Path } from "../../path/path.ts";
 
-/** The rules on the loaded world alone: R1–R5, R9, R11, R12. */
+/** The rules on the loaded world alone: R1–R5, R9, R11–R14. */
 export const DataRules = node({
   id: "01a188c9-4a04-759d-858c-dfb823667aa4",
-  what: "Judge the world's tree and edges from the loaded data alone: ids, orphans, scope, names, what and why, rules tsc leaves to check, uses of deprecated nodes.",
+  what: "Judge the world's tree and edges from the loaded data alone: ids, orphans, scope, names, what and why, rules tsc leaves to check, uses of deprecated nodes and entities, which entities a node may name.",
   why: "The rules that need nothing but the loaded world, kept apart from those that read the filesystem so they stay pure.",
   source: ["src/check/spec-check/data-rules.ts"],
   requirements: [

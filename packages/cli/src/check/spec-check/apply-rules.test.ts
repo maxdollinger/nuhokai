@@ -193,7 +193,7 @@ test("R4: two children of one dome named Store is an error naming both files", a
   rmSync(join(root, "nuhokai/stock.ts"));
   writeFileSync(join(root, "nuhokai/index.ts"), index("Orders", `import { Orders } from "./orders.ts";`));
   expect(await check(root)).toEqual([
-    "error: nuhokai/stock/store.ts:2: Orders/Store: Orders/Store is the name of two siblings, in nuhokai/orders/store.ts and nuhokai/stock/store.ts; rename one of the two exports, or move one node into another dome",
+    "error: nuhokai/stock/store.ts:2: Orders/Store: Orders/Store is the name of two siblings, in nuhokai/orders/store.ts and nuhokai/stock/store.ts; rename one of the two exports, or move one of them into another dome",
   ]);
 });
 
@@ -473,4 +473,120 @@ test("ApplyRules R1: findings sort by file, line, rule, node; the same world giv
       .map((finding) => format([finding]).join(""))
       .join("\n"),
   ).toBe(first.map((line) => line.replaceAll("nuhokai/", `${root}/nuhokai/`)).join("\n"));
+});
+
+// ─── Entities ────────────────────────────────────────────────────────────
+
+const ENTITY_HEADER = `import { entity, node } from "@nuhokai/world";\n`;
+
+/** An entity's entity() call on one line; `fields` is the object .fields returns, `rest` adds static fields. */
+function entityDecl(name: string, id: string, fields = "{}", rest = ""): string {
+  return `export const ${name} = entity({ id: "${id}", what: "e", why: "e", source: []${rest ? `, ${rest}` : ""} }).fields(() => (${fields}));\n`;
+}
+
+/**
+ * A world with a dome Shop holding the entity Order and the leaf Keeper, which works with it; `outside` is a top-level
+ * leaf's ports and edges, `extra` more declarations, `top` more top-level children.
+ */
+function shopWorld(outside: string, extra = "", top = ""): Record<string, string> {
+  return {
+    "nuhokai/index.ts": index(
+      `Shop, Outside${top ? `, ${top}` : ""}`,
+      `import { Outside, Shop${top ? `, ${top}` : ""} } from "./a.ts";`,
+    ),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Order", "order", '{ id: "stable" }')}export const Keeper = node({ id: "keeper", what: "k", why: "k", source: [], ports: { place: { kind: "call", purpose: "p", output: Order } } }).edges({ uses: () => [Order.data] });
+export const Shop = node({ id: "shop", what: "s", why: "s", source: [], children: [Order, Keeper], ports: { place: Keeper.place, orders: Order.data } }).edges({});
+${extra}export const Outside = node({ id: "outside", what: "o", why: "o", source: [], ${outside} });
+`,
+  };
+}
+
+test("entities: a clean world with a dome holding an entity has no findings", async () => {
+  expect(await check(project(shopWorld("ports: {} }).edges({ uses: () => [Shop.place] ")))).toEqual([]);
+});
+
+test("R3, R13: an entity inside a dome is private to it; it goes public through a port", async () => {
+  // Using its data port from outside: the scope error, and naming it in a shape: the visibility error.
+  expect(
+    await check(
+      project(
+        shopWorld('ports: { p: { kind: "call", purpose: "p", input: Order } } }).edges({ uses: () => [Order.data] '),
+      ),
+    ),
+  ).toEqual([
+    "error: nuhokai/a.ts:5: Outside: Outside uses Order.data, but Shop/Order is inside Shop; a node uses only its siblings and its ancestors' siblings; expose its data port through Shop's ports and use that, or move Order up",
+    "error: nuhokai/a.ts:5: Outside: Outside.p names Order, but Shop/Order is inside Shop; a node names only entities among its siblings and its ancestors' siblings, or ones passed by a port it uses; use a port of Shop that passes Order, or move Order up",
+  ]);
+  // The dome's data port, or a dome port whose shape names it, makes it visible.
+  for (const used of ["Shop.orders", "Shop.place"]) {
+    const outside = `ports: { p: { kind: "call", purpose: "p", input: ["all of", Order] } } }).edges({ uses: () => [${used}] `;
+    expect(await check(project(shopWorld(outside))), used).toEqual([]);
+  }
+});
+
+test("R13: an entity's fields name only entities in its scope; an unreachable entity named is an error", async () => {
+  const extra = `${entityDecl("Line", "line", "{ order: Order }")}${entityDecl("Lost", "lost")}${entityDecl("Top", "top", "{ lost: Lost }")}`;
+  expect(await check(project(shopWorld("ports: {} }).edges({ ", extra, "Line, Top")))).toEqual([
+    "error: nuhokai/a.ts:5: Line: Line.order names Order, but Shop/Order is inside Shop; an entity names only entities among its siblings and its ancestors' siblings; move Order up to where both can see it, or describe the field in prose",
+    "warning: nuhokai/a.ts:6: Lost: exported but not reachable from the world; list it in a dome's children or in the world's (nuhokai/index.ts), or delete it",
+    "error: nuhokai/a.ts:7: Top: Top.lost names Lost, which is not reachable from the world; list Lost in the world or in a dome in scope, or name another entity",
+  ]);
+});
+
+test("R1, R4, R12, R14: entities share ids and sibling names with nodes; what and why are not blank; field names are no reserved ones", async () => {
+  const extra = `${entityDecl("Outside2", "shop")}${entityDecl("Twin", "twin")}export const Twins = node({ id: "twins", what: "t", why: "t", source: [], children: [Twin] }).edges({});
+export const Blank = entity({ id: "blank", what: " ", why: "", source: [] }).fields(() => ({ "": "x", ["__proto__"]: "y" }));
+`;
+  const files = shopWorld("ports: {} }).edges({ ", extra, "Outside2, Twins, Blank");
+  files["nuhokai/b.ts"] = `${ENTITY_HEADER}${entityDecl("Twin", "twin-2")}`;
+  expect(await check(project(files))).toEqual([
+    'error: nuhokai/a.ts:5: Outside2: id "shop" is already the id of Shop (nuhokai/a.ts); give one of them a fresh, unique id',
+    'error: nuhokai/a.ts:8: Blank: field name "" is empty; rename the field',
+    'error: nuhokai/a.ts:8: Blank: field name "__proto__" is __proto__, which sets the prototype instead of naming a field; rename the field',
+    'error: nuhokai/a.ts:8: Blank: what is blank; say what the node does, e.g. what: "Counts what is on the shelf."',
+    'error: nuhokai/a.ts:8: Blank: why is blank; say why the node exists, e.g. why: "So Orders never oversells."',
+    "warning: nuhokai/b.ts:2: Twin: exported but not reachable from the world; list it in a dome's children or in the world's (nuhokai/index.ts), or delete it",
+  ]);
+});
+
+test("R4: a node and an entity named alike under one dome clash", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Dome", `import { Dome } from "./a.ts";`),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Item", "item-e")}import { Item as Other } from "./b.ts";
+export const Dome = node({ id: "dome", what: "d", why: "d", source: [], children: [Item, Other] }).edges({});
+`,
+    "nuhokai/b.ts": `${ENTITY_HEADER}export const Item = node({ id: "item-n", what: "i", why: "i", source: [], ports: {} }).edges({});\n`,
+  });
+  expect(await check(root)).toEqual([
+    // The entity is the second sibling: its children come after a dome's nodes.
+    "error: nuhokai/a.ts:2: Dome/Item: Dome/Item is the name of two siblings, in nuhokai/b.ts and nuhokai/a.ts; rename one of the two exports, or move one of them into another dome",
+  ]);
+});
+
+test("R5: a node holding only entities is a dome: it has no uses; R9: a deprecated entity warns its users", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Model, User", `import { Model, User } from "./a.ts";`),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Row", "row", "{}", 'deprecated: "use Line"')}const flags = { abstract: false as boolean };
+export const Model = node({ id: "model", what: "m", why: "m", source: [], children: [Row], ports: { rows: Row.data } }).edges({});
+export const User = node({ id: "user", what: "u", why: "u", source: [], ports: { p: { kind: "event", purpose: "p", payload: Row } }, ...flags }).edges({ uses: () => [Model.rows] });
+`,
+  });
+  expect(await check(root)).toEqual([
+    "warning: nuhokai/a.ts:5: User: User uses Model.rows, but Model/Row is deprecated: use Line; use what the note names instead, or drop the edge",
+    "warning: nuhokai/a.ts:5: User: User.p names Row, but Model/Row is deprecated: use Line; name what the note names instead",
+  ]);
+});
+
+test("SpecCheck R6, R10: an entity's source entries match files under the world's source; it owns no files", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Keeper, Order", `import { Keeper, Order } from "./a.ts";`, '["src/**"]'),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Order", "order", "{}", 'source: ["src/keeper/order.ts", "src/gone.ts", "scripts/x.ts"]').replace("source: [], ", "")}export const Keeper = node({ id: "keeper", what: "k", why: "k", source: ["src/keeper/**"] }).edges({ uses: () => [Order.data] });
+`,
+    "src/keeper/order.ts": "",
+    "scripts/x.ts": "",
+  });
+  expect(await check(root)).toEqual([
+    "error: nuhokai/a.ts:2: Order: source entry \"scripts/x.ts\" matches scripts/x.ts, which is not under the world's source; narrow the entry to the world's source, or add the file to the world's source in nuhokai/index.ts",
+    'error: nuhokai/a.ts:2: Order: source entry "src/gone.ts" matches no file; fix the path or glob, or drop the entry',
+  ]);
 });

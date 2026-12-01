@@ -1,13 +1,13 @@
-import type { Line, LoadedNode, LoadedWorld, SourcePlaces } from "../../load/load-world.ts";
+import type { Line, LoadedEntity, LoadedNode, LoadedWorld, SourcePlaces } from "../../load/load-world.ts";
 import { type Finding, locate } from "../../shared/diagnostics.ts";
 import { inWords } from "../../shared/failure.ts";
 import { isAncestor } from "../../shared/node-path.ts";
 import { ProjectFiles } from "../../shared/project-files.ts";
 import type { Ids } from "./ids.ts";
 
-/** A node or the world, as a source's owner: where its findings point and how they name it. */
+/** A node, an entity or the world, as a source's owner: where its findings point and how they name it. */
 interface Owner {
-  readonly node?: LoadedNode;
+  readonly node?: LoadedNode | LoadedEntity;
   readonly file: string;
   readonly line?: number;
   readonly label: string;
@@ -111,6 +111,29 @@ export function checkSourceRules(root: string, world: LoadedWorld, ids: Ids): Fi
         const claimed = owners.get(file) ?? [];
         if (!claimed.includes(node)) claimed.push(node);
         owners.set(file, claimed);
+      }
+    }
+  }
+
+  // Each entity's source (SpecCheck R6, R10). An entity owns no files (R7): its definition often lies in the source
+  // of the node working with it.
+  for (const entity of world.entities) {
+    if (ids.duplicated.has(entity.spec.id)) continue;
+    const owner: Owner = {
+      node: entity,
+      ...locate(entity),
+      label: entity.spec.name,
+      ...(entity.source ? { source: entity.source } : {}),
+    };
+    for (const { text: entry, at: where } of entriesOf(owner, (entity.spec as { source?: unknown }).source) ?? []) {
+      const uncovered = covered && filesOf(owner, entry, where).find((file) => !covered.has(file));
+      if (uncovered !== undefined) {
+        error(
+          owner,
+          `source entry "${entry}" matches ${uncovered}, which is not under the world's source`,
+          `narrow the entry to the world's source, or add the file to the world's source in ${world.definedIn}`,
+          where,
+        );
       }
     }
   }
