@@ -889,3 +889,22 @@ test("Mountain layout: one ring per level, the top alone in the middle, no footp
   for (const p of ring)
     for (const q of ring) if (p !== q) expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(2.9 - 1e-6);
 });
+
+test("entities: a delegate cycle in an unchecked world ends the walk to an entity's users", () => {
+  const node = (id: string, name: string, parent: string | null, ports: object[] = []) => ({
+    schema: "nuhokai/node@1" as const,
+    ...{ id, name, parent, external: false, abstract: false, what: name, why: name, source: [], ports },
+  });
+  const data = {
+    id: "w",
+    nodes: [
+      // Two nodes share id "a": a's orders leads to p's orders, which leads back to a's.
+      node("a", "Outer", null, [{ name: "orders", kind: "data", purpose: "o", delegate: { to: "p", port: "orders" } }]),
+      node("p", "P", "a", [{ name: "orders", kind: "data", purpose: "o", delegate: { to: "a", port: "orders" } }]),
+      node("a", "A", "p", [{ name: "orders", kind: "data", purpose: "o", delegate: { to: "e", port: "data" } }]),
+    ],
+    entities: [{ id: "e", name: "E", parent: "a", what: "e", why: "e", source: [], fields: [] }],
+    placeholders: [],
+  } as unknown as MapWorld;
+  expect(entityDetailsOf(mapScene(data), 0).name).toBe("E");
+});

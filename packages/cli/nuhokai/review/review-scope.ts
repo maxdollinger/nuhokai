@@ -52,7 +52,7 @@ export const ReviewScope = node({
     { id: "R5", text: "Same world, files and node → the same scope." },
     {
       id: "R6",
-      text: "Order: load (LoadWorld.load), find the node (Path.findNode), its scope; a CliError from either → the invalid Report of its message (exit 2); no world or a load failure is thrown, for the program to report as failed (exit 1).",
+      text: "Order: load (LoadWorld.load), find the node or entity (Path.findComponent), its scope; a CliError from either → the invalid Report of its message (exit 2); no world or a load failure is thrown, for the program to report as failed (exit 1).",
     },
     {
       id: "R7",
@@ -95,7 +95,7 @@ export const ReviewScope = node({
     SpecItems.targets,
     LoadWorld.load,
     ProjectFiles.expand,
-    Path.findNode,
+    Path.findComponent,
     Deprecation.deprecationOf,
     Path.compareText,
     Path.nameInProject,

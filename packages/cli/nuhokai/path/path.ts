@@ -45,6 +45,7 @@ export const Path = node({
     compareText: WorldPath.compareText,
     nameNodes: NodePath.nameNodes,
     findNode: NodePath.findNode,
+    findComponent: NodePath.findComponent,
     childrenOf: NodePath.childrenOf,
     isAncestor: NodePath.isAncestor,
   },

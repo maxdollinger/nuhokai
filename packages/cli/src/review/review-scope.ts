@@ -2,7 +2,7 @@
 import { type LoadedWorld, loadWorld, type Placeholder } from "../load/load-world.ts";
 import { deprecationOf } from "../shared/deprecation.ts";
 import { CliError } from "../shared/failure.ts";
-import { findNode } from "../shared/node-path.ts";
+import { findComponent } from "../shared/node-path.ts";
 import { ProjectFiles } from "../shared/project-files.ts";
 import { invalidFrom, type Report } from "../shared/report.ts";
 import { compareText, nameInProject, suggestedCommand } from "../shared/world-path.ts";
@@ -150,11 +150,9 @@ function entityScope(root: string, world: LoadedWorld, position: number): Scope 
 export async function scopeAt(root: string, node: string): Promise<Scope | Report> {
   const world = await loadWorld(root);
   try {
-    // An entity is found by its exact path; anything else is a node's, with findNode's help on a miss.
-    const exact = node.endsWith("/") ? node.slice(0, -1) : node;
-    const entity = world.entities.findIndex((at) => at.path === exact);
-    if (entity !== -1) return entityScope(root, world, entity);
-    return { ...scope(root, world, findNode(world, node, root)), world };
+    const found = findComponent(world, node, root);
+    if ("entity" in found) return entityScope(root, world, found.entity);
+    return { ...scope(root, world, found.node), world };
   } catch (error) {
     if (error instanceof CliError) return invalidFrom(error);
     throw error;

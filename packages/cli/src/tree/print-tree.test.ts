@@ -120,3 +120,11 @@ test("Tree R3: siblings sharing a name both print; addressing them names nuhokai
     err: ["'Twin' names 2 siblings; `nuhokai check --path <root>` reports the clash"],
   });
 });
+
+test("Tree R7: an entity's path prints its one line; a mistyped one is corrected", async () => {
+  const root = exampleWorld();
+  expect((await tree(root, "Shop/Order")).out).toEqual([
+    "◆ Shop/Order | (none) | A customer's order: its lines and where it stands from checkout to delivery. Why: The one record of what was bought; stock and notifications refer to it, never copy it.",
+  ]);
+  expect((await tree(root, "Shop/Ordr")).err.join("")).toContain("did you mean");
+});

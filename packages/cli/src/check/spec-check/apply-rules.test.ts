@@ -543,8 +543,8 @@ export const Blank = entity({ id: "blank", what: " ", why: "", source: [] }).fie
     'error: nuhokai/a.ts:5: Outside2: id "shop" is already the id of Shop (nuhokai/a.ts); give one of them a fresh, unique id',
     'error: nuhokai/a.ts:8: Blank: field name "" is empty; rename the field',
     'error: nuhokai/a.ts:8: Blank: field name "__proto__" is __proto__, which sets the prototype instead of naming a field; rename the field',
-    'error: nuhokai/a.ts:8: Blank: what is blank; say what the node does, e.g. what: "Counts what is on the shelf."',
-    'error: nuhokai/a.ts:8: Blank: why is blank; say why the node exists, e.g. why: "So Orders never oversells."',
+    'error: nuhokai/a.ts:8: Blank: what is blank; say what the entity is, e.g. what: "A customer\'s order: its lines and totals."',
+    'error: nuhokai/a.ts:8: Blank: why is blank; say why the entity exists, e.g. why: "The one record of what was bought."',
     "warning: nuhokai/b.ts:2: Twin: exported but not reachable from the world; list it in a dome's children or in the world's (nuhokai/index.ts), or delete it",
   ]);
 });
@@ -589,4 +589,24 @@ test("SpecCheck R6, R10: an entity's source entries match files under the world'
     "error: nuhokai/a.ts:2: Order: source entry \"scripts/x.ts\" matches scripts/x.ts, which is not under the world's source; narrow the entry to the world's source, or add the file to the world's source in nuhokai/index.ts",
     'error: nuhokai/a.ts:2: Order: source entry "src/gone.ts" matches no file; fix the path or glob, or drop the entry',
   ]);
+});
+
+test("R9: a blank deprecated note on an entity is an error, as on a node", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Old", `import { Old } from "./a.ts";`),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Old", "old", "{}", 'deprecated: "  "')}`,
+  });
+  expect(await check(root)).toEqual([
+    'error: nuhokai/a.ts:2: Old: deprecated is blank; say what to use instead, e.g. deprecated: "use Stock.reserve", or drop the field',
+  ]);
+});
+
+test("SpecCheck R6: an entity's entries are held against the files even when the world's source is no list", async () => {
+  const root = project({
+    "nuhokai/index.ts": index("Order", `import { Order } from "./a.ts";`, '"src/**"'),
+    "nuhokai/a.ts": `${ENTITY_HEADER}${entityDecl("Order", "order", "{}", 'source: ["src/missing.ts"]').replace("source: [], ", "")}`,
+  });
+  expect(await check(root)).toContainEqual(
+    'error: nuhokai/a.ts:2: Order: source entry "src/missing.ts" matches no file; fix the path or glob, or drop the entry',
+  );
 });

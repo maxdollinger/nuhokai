@@ -39,6 +39,7 @@ export function checkDataRules(
     ...(typeErrors ? [] : judged.flatMap((node) => formatRules(world, ids, node))),
     ...judged.flatMap((node) => whatAndWhy(node, typeErrors)),
     ...entities.flatMap((entity) => whatAndWhy(entity, typeErrors)),
+    ...entities.flatMap(blankDeprecation),
     ...judged.flatMap((node) => deprecations(world, ids, node)),
     ...judged.flatMap((node) => contracts(world, ids, node, typeErrors)),
     ...judged.flatMap((node) => portShapes(world, ids, node)),
@@ -358,16 +359,20 @@ function whatAndWhy(node: LoadedNode | LoadedEntity, typeErrors: boolean): Findi
   const findings: Finding[] = [];
   const what: unknown = node.spec.what;
   const why: unknown = node.spec.why;
-  // An entity is never external: its why has no exception.
-  const external = "external" in node.spec && node.spec.external;
+  // An entity is never external: its why has no exception. Its findings name it an entity, with data examples.
+  const entity = !("external" in node.spec);
+  const external = !entity && (node.spec as NodeSpec).external;
+  const noun = entity ? "entity" : "node";
+  const whatExample = entity ? "A customer's order: its lines and totals." : "Counts what is on the shelf.";
+  const whyExample = entity ? "The one record of what was bought." : "So Orders never oversells.";
   const blank = (value: unknown) => typeof value === "string" && value.trim() === "";
   if (blank(what)) {
     findings.push(
-      nodeError(node, "what is blank", 'say what the node does, e.g. what: "Counts what is on the shelf."'),
+      nodeError(node, "what is blank", `say what the ${noun} ${entity ? "is" : "does"}, e.g. what: "${whatExample}"`),
     );
   } else if (what === undefined && !typeErrors) {
     findings.push(
-      nodeError(node, "the node has no what", 'say what it does, e.g. what: "Counts what is on the shelf."'),
+      nodeError(node, `the ${noun} has no what`, `say what it ${entity ? "is" : "does"}, e.g. what: "${whatExample}"`),
     );
   }
   if (blank(why)) {
@@ -377,21 +382,34 @@ function whatAndWhy(node: LoadedNode | LoadedEntity, typeErrors: boolean): Findi
         "why is blank",
         external
           ? "say why the node is part of the world, or drop the field"
-          : 'say why the node exists, e.g. why: "So Orders never oversells."',
+          : `say why the ${noun} exists, e.g. why: "${whyExample}"`,
       ),
     );
   } else if (why === undefined && !external && !typeErrors) {
     findings.push(
       nodeError(
         node,
-        "the node has no why",
-        "external" in node.spec
-          ? 'say why it exists, e.g. why: "So Orders never oversells.", or make it external'
-          : 'say why it exists, e.g. why: "The one record of what was bought."',
+        `the ${noun} has no why`,
+        entity
+          ? `say why it exists, e.g. why: "${whyExample}"`
+          : `say why it exists, e.g. why: "${whyExample}", or make it external`,
       ),
     );
   }
   return findings;
+}
+
+/** SpecCheck R9: a blank deprecated note is an error, on a node or an entity alike; one that is no string is tsc's. */
+function blankDeprecation(node: LoadedNode | LoadedEntity): Finding[] {
+  const note: unknown = node.spec.deprecated;
+  if (typeof note !== "string" || note.trim() !== "") return [];
+  return [
+    nodeError(
+      node,
+      "deprecated is blank",
+      'say what to use instead, e.g. deprecated: "use Stock.reserve", or drop the field',
+    ),
+  ];
 }
 
 /**
@@ -401,17 +419,7 @@ function whatAndWhy(node: LoadedNode | LoadedEntity, typeErrors: boolean): Findi
  * None when the node is under a deprecation itself. A blank note is an error; one that is not a string is tsc's.
  */
 function deprecations(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
-  const findings: Finding[] = [];
-  const note: unknown = node.spec.deprecated;
-  if (typeof note === "string" && note.trim() === "") {
-    findings.push(
-      nodeError(
-        node,
-        "deprecated is blank",
-        'say what to use instead, e.g. deprecated: "use Stock.reserve", or drop the field',
-      ),
-    );
-  }
+  const findings: Finding[] = blankDeprecation(node);
   // A deprecated node, or one in a deprecated dome, is on its way out with what it uses.
   if (deprecationOf(world, node)) return findings;
   const warn = (line: number | undefined, rule: string, fix: string) =>

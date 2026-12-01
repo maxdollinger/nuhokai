@@ -5410,22 +5410,25 @@ export function detailsOf(scene, index) {
  */
 function dataPortsOf(scene, index) {
   const leads = [];
-  let ids = new Set([scene.entities[index].id]);
-  let names = new Set(["data"]);
-  while (ids.size) {
-    const next = new Set();
-    const nextNames = new Set();
-    scene.nodes.forEach((node, at) => {
-      for (const port of listOf(node.ports)) {
-        if (port.delegate && ids.has(port.delegate.to) && names.has(port.delegate.port)) {
+  // Each step is an [id, port] pair a dome port may delegate to; one seen before ends the walk, so a delegate cycle
+  // in an unchecked world (two nodes sharing an id) never loops.
+  const seen = new Set();
+  let front = [[scene.entities[index].id, "data"]];
+  while (front.length) {
+    const next = [];
+    for (const [id, name] of front) {
+      const key = \`\${id}\\u0000\${name}\`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      scene.nodes.forEach((node, at) => {
+        for (const port of listOf(node.ports)) {
+          if (port.delegate?.to !== id || port.delegate.port !== name) continue;
           leads.push([at, port.name]);
-          next.add(node.id);
-          nextNames.add(port.name);
+          next.push([node.id, port.name]);
         }
-      }
-    });
-    ids = next;
-    names = nextNames;
+      });
+    }
+    front = next;
   }
   return leads;
 }

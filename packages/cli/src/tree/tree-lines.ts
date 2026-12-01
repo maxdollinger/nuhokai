@@ -41,6 +41,12 @@ export function renderTree(world: LoadedWorld, root: string, start: number | nul
   return lines;
 }
 
+/** The tree of the entity at `position`: its one line, as renderTree prints it among its siblings. */
+export function renderEntity(world: LoadedWorld, root: string, position: number): string[] {
+  const entity = world.entities[position];
+  return entity ? [line(root, entity.spec, `${ENTITY}${entity.path}`)] : [];
+}
+
 /** One node's line, each field on one line; an unchecked world's odd fields print as best they can, never crash. */
 function line(root: string, spec: NodeSpec | EntitySpec, path: string): string {
   const entries = Array.isArray(spec?.source) ? spec.source.filter((entry) => typeof entry === "string") : [];

@@ -1068,3 +1068,23 @@ test("entities: what the loader cannot read is a load error at its line", async 
     expect((error as Error).message, message).toStartWith(`${root}/${message}`);
   }
 });
+
+test("entities: a shape holding other data loads as written, for tsc and check to report", async () => {
+  const root = entityWorld(
+    `export const E = entity(${ENTITY("e")}).fields(() => ({ n: 3, o: { a: "x" } }));
+export const N = node(${leaf("n", '{ p: { kind: "call", purpose: "p", input: 42, output: null, errors: [true, E] } }')}).edges({});
+`,
+    "E, N",
+  );
+  const loaded = await loadWorld(root);
+  expect(loaded.nodes[0]?.spec.ports?.[0]).toMatchObject({
+    input: 42,
+    output: null,
+    errors: [true, [{ entity: "e" }]],
+  });
+  // Unchecked data, as the loader keeps it: not a Shape, so typed as unknown here.
+  expect(loaded.entities[0]?.spec.fields as unknown).toEqual([
+    { name: "n", shape: 3 },
+    { name: "o", shape: { a: "x" } },
+  ]);
+});

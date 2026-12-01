@@ -37,7 +37,7 @@ export const PrintTree = node({
     },
     {
       id: "R3",
-      text: "Path.findNode's error → invalid, an invalid argument value (Cli exits 2), its message as the failure line. No world or a load failure → failed.",
+      text: "Path.findComponent's error → invalid, an invalid argument value (Cli exits 2), its message as the failure line. No world or a load failure → failed.",
     },
   ],
   testCases: [
@@ -48,5 +48,5 @@ export const PrintTree = node({
     },
   ],
 }).edges({
-  uses: () => [LoadWorld.load, Path.findNode, TreeLines.render, Failure.format, Failure.report],
+  uses: () => [LoadWorld.load, Path.findComponent, TreeLines.render, Failure.format, Failure.report],
 });

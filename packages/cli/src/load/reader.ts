@@ -933,13 +933,16 @@ function isPrimitive(value: Val): value is string | number | boolean {
 
 /**
  * A shape as the node spec holds it (`Shape`), from `value` at `path`: a string stays a string; an entity, or a list
- * of strings and entities, becomes a list of strings and `{ entity: id }`. Anything else is a LoadError naming its
- * path, as `plain` words it.
+ * of strings and entities, becomes a list of strings and `{ entity: id }`. Other data (a number, null, an object) is
+ * kept as `plain` keeps it, for tsc and check to report beside every other finding; only a format object (a node, a
+ * port, a draft, a placeholder) is a LoadError naming its path.
  */
 export function shape(reader: Reader, value: Val, where: At, path: string): unknown {
   const part = (item: Val, at: At, itemPath: string): unknown => {
     if (item instanceof EntityV) return { entity: item.id };
-    if (typeof item === "string") return item;
+    if (typeof item !== "object" || item === null || Array.isArray(item) || isRec(item)) {
+      return plain(reader, item, at, itemPath);
+    }
     throw new LoadError(
       at.file,
       at,

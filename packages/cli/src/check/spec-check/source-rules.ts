@@ -126,7 +126,9 @@ export function checkSourceRules(root: string, world: LoadedWorld, ids: Ids): Fi
       ...(entity.source ? { source: entity.source } : {}),
     };
     for (const { text: entry, at: where } of entriesOf(owner, (entity.spec as { source?: unknown }).source) ?? []) {
-      const uncovered = covered && filesOf(owner, entry, where).find((file) => !covered.has(file));
+      // As a node's: every entry is held against the files, whatever the world's source is.
+      const files = filesOf(owner, entry, where);
+      const uncovered = covered && files.find((file) => !covered.has(file));
       if (uncovered !== undefined) {
         error(
           owner,

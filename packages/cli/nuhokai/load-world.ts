@@ -96,7 +96,7 @@ export const LoadWorld = node({
     },
     {
       id: "R17",
-      text: "Shapes: a port's input, output, payload and each error, and each entity field, read as the node spec's Shape: a string stays one; an entity, or a list of strings and entities, becomes a list of strings and { entity: id }. Anything else in a shape is a load error at it, naming its path and what it is.",
+      text: "Shapes: a port's input, output, payload and each error, and each entity field, read as the node spec's Shape: a string stays one; an entity, or a list of strings and entities, becomes a list of strings and { entity: id }. Other data in a shape (a number, null, an object) is kept as written, for tsc and check to report; a format object there (a node, a port, a draft) is a load error at it, naming its path and what it is.",
     },
     {
       id: "R18",

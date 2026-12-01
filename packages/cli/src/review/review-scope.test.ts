@@ -183,3 +183,11 @@ test("R3, R9: a use of an entity's data port is a dependency on the entity; a no
   );
   expect(await refusal(root, "Model")).toStartWith("Model is a dome, and a review covers one leaf");
 });
+
+test("R9: a mistyped entity path suggests the entity; a path going on below one says it holds nothing", async () => {
+  const root = await example('["src/**"]');
+  expect(await refusal(root, "Greetin")).toBe(
+    `no node 'Greetin'; did you mean \`nuhokai tree Greeting --path ${root}\`?`,
+  );
+  expect(await refusal(root, "Greeting/x")).toBe("no node 'Greeting/x': Greeting is an entity, which holds nothing");
+});

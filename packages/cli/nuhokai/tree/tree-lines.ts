@@ -42,7 +42,7 @@ export const TreeLines = node({
     { id: "R6", text: "Same world, directory, start and level → the same lines." },
     {
       id: "R7",
-      text: "Entities print as nodes do, among their siblings after the nodes, their path marked '◆ ' ('◆ Shop/Order | src/orders/order.ts | A customer's order.'); a collapsed dome's n counts its nodes and entities.",
+      text: "Entities print as nodes do, among their siblings after the nodes, their path marked '◆ ' ('◆ Shop/Order | src/orders/order.ts | A customer's order.'); a collapsed dome's n counts its nodes and entities. A start naming an entity prints its one line.",
     },
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
