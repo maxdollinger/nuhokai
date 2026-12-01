@@ -35,6 +35,10 @@ export const SpecItems = node({
   },
   requirements: [
     {
+      id: "R8",
+      text: "Shapes are worded with their entities: each by its name, then its path and what in brackets ('cart lines of OrderLine (Shop/OrderLine: One line.)'), in a port's details and an entity's fields. An entity's items: what, why, then fields.<name>, each a field, at its line.",
+    },
+    {
       id: "R1",
       text: "References by id or name, never by a position a reorder shifts, where the format gives one, and only these: what, why (only when the node has one: an external may not), ports.run, requirements[R2], edges.uses[LoadWorld], testCases[0], decisions[1]. A port's input, output, errors, payload and transport, and a decision's rejected options, are its details, one line each below it, cited by the item's own reference.",
     },
@@ -65,6 +69,10 @@ export const SpecItems = node({
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
   testCases: [
+    {
+      text: "Orders.place taking [Line, 's'] and giving Order → details 'input: Line (Line: One line.) s', 'output: Order (Order: An order.)'; Order's items → what, why, fields.lines at their lines.",
+      demonstrates: ["R8"],
+    },
     {
       text: "Orders implements Store, uses Stock.reserve, the orphan Lost and Stock.count, and has a decision with one rejected option → what, why, ports.place with its payload below it, its requirements, edges.uses[Stock] (reserve, count) and edges.uses[Lost], its test case, decisions[0] with the rejected option below it, then Store's ports, requirements and test case prefixed Store., at Store's lines; no ports.place.payload or decisions[0].rejected[0].",
       demonstrates: ["R1", "R2", "R3", "R6"],

@@ -254,3 +254,37 @@ test("R7: a deprecated node is named so with its note, and whose it is; a deprec
     "A node marked deprecated should gain no new uses, but the spec still allows this one: code using it is not a finding.",
   );
 });
+
+test("R9: an entity whose data port the node uses is a dependency with its fields; the prompt says what that allows", () => {
+  const order = {
+    path: "Shop/Order",
+    spec: {
+      id: "order",
+      name: "Order",
+      what: "A customer's order.",
+      why: "w",
+      source: ["src/order.ts"],
+      fields: [
+        { name: "id", shape: "stable" },
+        { name: "lines", shape: ["one or more", { entity: "line" }] },
+      ],
+    },
+  };
+  const line = { path: "Shop/OrderLine", spec: { id: "line", name: "OrderLine", what: "One line.", fields: [] } };
+  const world = { entities: [order, line] } as unknown as NonNullable<Scope["world"]>;
+  const scope: Scope = {
+    ...PRINT_TREE,
+    uses: [
+      { name: "Order", ports: ["data"], entity: order as unknown as NonNullable<Scope["uses"][number]["entity"]> },
+    ],
+    world,
+  };
+  const lines = render(".", scope);
+  expect(lines).toContain(
+    "- Shop/Order: data (entity, source src/order.ts): A customer's order. Fields: id: stable; lines: one or more OrderLine (Shop/OrderLine: One line.)",
+  );
+  expect(
+    lines.some((text) => text.startsWith("An entity's data port means the code works with that entity directly")),
+  ).toBe(true);
+  expect(render(".", PRINT_TREE).some((text) => text.startsWith("An entity's data port"))).toBe(false);
+});

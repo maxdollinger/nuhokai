@@ -80,6 +80,7 @@ export interface Island {
   readonly complexity: ComplexityLevel;
   readonly abstract: boolean;
   readonly dome: boolean;
+  /** What it holds: its nodes and its entities. */
   readonly parts: number;
   readonly group: string | null;
   /** The longest chain of calls to other islands. */

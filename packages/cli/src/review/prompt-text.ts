@@ -2,7 +2,7 @@
 import { oneLine, plainText } from "../shared/failure.ts";
 import { nameInProject, suggestedCommand } from "../shared/world-path.ts";
 import type { Scope } from "./review-scope.ts";
-import type { SpecItem } from "./spec-items.ts";
+import { fieldsText, type SpecItem, usesData } from "./spec-items.ts";
 
 /** The lines that open and close each block of the project's text (R6): no line of text inside is either. */
 const DATA_START = "<<<<< SPEC DATA";
@@ -94,6 +94,11 @@ export function render(root: string, scope: Scope): string[] {
       ? ["The spec lists no uses edge: the code depends on no other node of the world."]
       : [
           "The code may use these nodes' ports, and no other node of the world: using another is against the spec's uses edges.",
+          ...(usesData(scope.uses)
+            ? [
+                "An entity's data port means the code works with that entity directly, its definition or its records: only for the entities listed so. Code working directly with another entity of the world is against the spec's uses edges.",
+              ]
+            : []),
           ...(scope.uses.some((target) => target.deprecated !== undefined)
             ? [
                 "A node marked deprecated should gain no new uses, but the spec still allows this one: code using it is not a finding.",
@@ -101,8 +106,24 @@ export function render(root: string, scope: Scope): string[] {
             : []),
           "",
           ...data(
-            scope.uses.map(({ name, node: target, ports, deprecated: met }) => {
+            scope.uses.map(({ name, node: target, entity, ports, deprecated: met }) => {
               const used = ports.map(oneLine).join(", ");
+              const deprecations = (met ?? []).map(
+                ({ by, note }) =>
+                  `; deprecated${by === (target ?? entity)?.path ? "" : ` via ${oneLine(by)}`}: ${oneLine(note)}`,
+              );
+              if (entity !== undefined) {
+                // An entity whose data port the node uses: its fields in full, as the code works with them directly.
+                const source: unknown[] = Array.isArray(entity.spec.source) ? entity.spec.source : [];
+                const entries = source.filter((entry) => typeof entry === "string");
+                const where =
+                  entries.length === 0
+                    ? "entity, no source yet"
+                    : `entity, source ${entries.map((entry) => plainText(nameInProject(root, entry))).join(", ")}`;
+                const what = typeof entity.spec.what === "string" ? entity.spec.what : "";
+                const fields = scope.world ? fieldsText(scope.world, entity.spec.fields) : "";
+                return `- ${oneLine(entity.path)}: ${used} (${where}${deprecations.join("")}): ${oneLine(what)}${fields ? ` Fields: ${oneLine(fields)}` : ""}`;
+              }
               if (target === undefined) {
                 return `- ${oneLine(name)}: ${used} (unreachable: the world never reaches this node; ${check} reports it)`;
               }
@@ -117,9 +138,6 @@ export function render(root: string, scope: Scope): string[] {
                   : `source ${entries.map((entry) => plainText(nameInProject(root, entry))).join(", ")}`;
               const what = typeof spec.what === "string" ? spec.what : "";
               const why = typeof spec.why === "string" && spec.why.trim() !== "" ? ` Why: ${spec.why}` : "";
-              const deprecations = (met ?? []).map(
-                ({ by, note }) => `; deprecated${by === target.path ? "" : ` via ${oneLine(by)}`}: ${oneLine(note)}`,
-              );
               const state = `${where}${deprecations.join("")}`;
               return `- ${oneLine(target.path)}: ${used} (${state}): ${oneLine(`${what}${why}`)}`;
             }),

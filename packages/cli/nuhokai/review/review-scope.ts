@@ -31,7 +31,11 @@ export const ReviewScope = node({
   requirements: [
     {
       id: "R1",
-      text: "Reviewable: a leaf whose source matches at least one file (externals, contracts and nodes not built have none). Else one CliError saying why: an invalid argument, as a node path naming no node is.",
+      text: "Reviewable: a leaf whose source matches at least one file (externals, contracts and nodes not built have none); a node holding entities is a dome, not a leaf. Else one CliError saying why: an invalid argument, as a node path naming no node is.",
+    },
+    {
+      id: "R9",
+      text: "An entity, found by its exact path, is reviewable on its own when its source matches a file: its items are its what, why and fields (SpecItems.entityItems), its files those of its source, with no uses or drafts, its example its first field. A uses edge to an entity's data port is a dependency on that entity (SpecItems.targets).",
     },
     {
       id: "R2",
@@ -60,6 +64,10 @@ export const ReviewScope = node({
     },
   ],
   testCases: [
+    {
+      text: "Greeting without source → refused, naming why; with one → what, why and fields.to, fields.text as items, its files, no uses. Example using Greeting.data → Greeting a dependency; a node holding only Greeting → a dome, refused.",
+      demonstrates: ["R1", "R9"],
+    },
     {
       text: "PrintTree → files src/tree/print-tree.ts and its test; uses LoadWorld.load first; no drafts; example requirements[R1]. LoadWorld → every file under src/load/, sorted.",
       demonstrates: ["R2", "R3", "R7"],

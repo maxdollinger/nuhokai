@@ -14,12 +14,15 @@ function world(
     spec: { name, id: name, source, what, why } as unknown as NodeSpec,
     parent,
     children: entries.flatMap(([, above], child) => (above === index ? [child] : [])),
+    entities: [] as number[],
     path: paths[index] ?? "",
     file: "nuhokai/index.ts",
   }));
   return {
     nodes,
     top: nodes.filter((node) => node.parent === null).map((node) => node.index),
+    entities: [],
+    topEntities: [],
   } as unknown as LoadedWorld;
 }
 
@@ -92,4 +95,31 @@ test("TreeLines R3: no field breaks the line or passes a control code, whatever 
 test("TreeLines: an unchecked world's odd source, what or why prints, never crashes", () => {
   const odd = world([["A", null, "src/**", 42, 7]]);
   expect(renderTree(odd, ".", null, 1)).toEqual(["A | (none) | "]);
+});
+
+test("TreeLines R7: entities print among their siblings after the nodes, marked; a collapsed dome counts them", () => {
+  const entity = (index: number, name: string, parent: number | null, path: string) => ({
+    index,
+    spec: { name, id: name, source: ["src/order.ts"], what: `${name} what`, why: `${name} why` },
+    parent,
+    path,
+    file: "nuhokai/index.ts",
+  });
+  const shop = example.nodes[2];
+  const withData = {
+    ...example,
+    nodes: example.nodes.map((node) => (node === shop ? { ...node, entities: [0] } : node)),
+    entities: [entity(0, "Order", 2, "Shop/Order"), entity(1, "Buyer", null, "Buyer")],
+    topEntities: [1],
+  } as unknown as LoadedWorld;
+  expect(renderTree(withData, ".", null, 1).slice(2)).toEqual([
+    "Shop/ (3) | (none) | The shop backend. Why: One boundary around everything a customer interacts with.",
+    "◆ Buyer | src/order.ts | Buyer what Why: Buyer why",
+  ]);
+  expect(renderTree(withData, ".", 2, 0)).toEqual([
+    "Shop | (none) | The shop backend. Why: One boundary around everything a customer interacts with.",
+    "Shop/Orders | (none) | Takes an order from checkout to delivery. Why: So the order lifecycle has one owner.",
+    "Shop/Stock | (none) | Counts what is on the shelf. Why: So Orders never oversells.",
+    "◆ Shop/Order | src/order.ts | Order what Why: Order why",
+  ]);
 });

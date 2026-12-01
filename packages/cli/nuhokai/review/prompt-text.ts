@@ -19,6 +19,10 @@ export const PromptText = node({
   },
   requirements: [
     {
+      id: "R9",
+      text: "An entity whose data port the node uses is listed among the allowed dependencies with its source and its fields in full, and the prompt says that a data port allows working with that entity directly and with no other; a prompt without such a use says nothing of entities.",
+    },
+    {
       id: "R1",
       text: "Sections in one order, from running `nuhokai check` first (stop if it fails) to the submit command: the node, its spec items with reference and file:line, the files, the allowed dependencies (an unreachable one marked so), the drafts, the categories, and the JSON to answer with, citing the scope's example.",
     },
@@ -50,6 +54,10 @@ export const PromptText = node({
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
   testCases: [
+    {
+      text: "A scope using Order.data → Order listed with its source and fields, OrderLine named in them with its path and what, and the line on data ports; a scope without one → no such line.",
+      demonstrates: ["R9"],
+    },
     {
       text: "LoadWorld with a why → '- LoadWorld: load (source src/load/**): Read nuhokai/. Why: Never runs it.'; Terminal, external without one → '- Terminal: print (external: known by name, what and why alone): Whoever runs nuhokai.'",
       demonstrates: ["R8"],

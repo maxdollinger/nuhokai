@@ -5,7 +5,16 @@ import { deprecationsOfUse } from "../shared/deprecation.ts";
 import { oneLine } from "../shared/failure.ts";
 
 /** What a spec item is, as the prompt names it. */
-type SpecItemKind = "what" | "why" | "port" | "requirement" | "constraint" | "uses edge" | "test case" | "decision";
+type SpecItemKind =
+  | "what"
+  | "why"
+  | "port"
+  | "field"
+  | "requirement"
+  | "constraint"
+  | "uses edge"
+  | "test case"
+  | "decision";
 
 /** One item of a node's spec: its reference, what it says, and where it is written. */
 export interface SpecItem {
@@ -53,17 +62,34 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/** A port's fields a review holds code to, one line each below the port (R1). */
-function portDetails(port: Port): string[] {
+/**
+ * A shape as text, each entity it names by name with its path and what in brackets (R8): `cart lines of OrderLine
+ * (Shop/OrderLine: One product and its quantity.)`; one the world never reaches by its id. An unchecked world may hold
+ * anything: what is no shape is no text.
+ */
+export function shapeText(world: LoadedWorld, shape: unknown): string {
+  if (typeof shape === "string") return shape;
+  return listOf<unknown>(shape)
+    .map((part) => {
+      if (typeof part === "string") return part;
+      const id = textOf((part as { entity?: unknown } | null)?.entity);
+      const entity = world.entities.find((at) => at.spec.id === id);
+      return entity ? `${entity.spec.name} (${entity.path}: ${textOf(entity.spec.what)})` : id;
+    })
+    .join(" ");
+}
+
+/** A port's fields a review holds code to, one line each below the port (R1), its shapes as shapeText words them. */
+function portDetails(world: LoadedWorld, port: Port): string[] {
   const fields = port as unknown as Partial<Record<string, unknown>>;
   const details: string[] = [];
+  const shaped = (value: unknown) => typeof value === "string" || Array.isArray(value);
   for (const key of ["input", "output"]) {
-    if (typeof fields[key] === "string") details.push(`${key}: ${fields[key]}`);
+    if (shaped(fields[key])) details.push(`${key}: ${shapeText(world, fields[key])}`);
   }
-  for (const error of listOf<unknown>(fields.errors)) details.push(`error: ${textOf(error)}`);
-  for (const key of ["payload", "transport"]) {
-    if (typeof fields[key] === "string") details.push(`${key}: ${fields[key]}`);
-  }
+  for (const error of listOf<unknown>(fields.errors)) details.push(`error: ${shapeText(world, error)}`);
+  if (shaped(fields.payload)) details.push(`payload: ${shapeText(world, fields.payload)}`);
+  if (typeof fields.transport === "string") details.push(`transport: ${fields.transport}`);
   return details;
 }
 
@@ -129,7 +155,7 @@ function itemsOf(world: LoadedWorld, node: LoadedNode, own: boolean, prefix: str
   }
   for (const [index, port] of listOf<Port>(spec.ports).entries()) {
     const text = `${textOf(port.kind)} port: ${textOf(port.purpose)}`;
-    add(`ports.${port.name}`, "port", text, places?.ports[index], { details: portDetails(port) });
+    add(`ports.${port.name}`, "port", text, places?.ports[index], { details: portDetails(world, port) });
   }
   const testCases = listOf<TestCase>(spec.testCases);
   const demonstrated = new Set(testCases.flatMap((testCase) => listOf<string>(testCase?.demonstrates)));
@@ -182,9 +208,41 @@ export function list(world: LoadedWorld, position: number): SpecItem[] {
 }
 
 /**
+ * Every item of the spec of the entity at `position` (R8): its what and why, then its fields, each a shape as
+ * shapeText words it, cited as `fields.<name>`. Each carries its spec file and line.
+ */
+export function entityItems(world: LoadedWorld, position: number): SpecItem[] {
+  const entity = world.entities[position];
+  if (entity === undefined) return [];
+  const { spec, places } = entity;
+  const item = (ref: string, kind: SpecItemKind, text: string, line: number | undefined): SpecItem => {
+    const at = line ?? entity.line;
+    return { ref, kind, text, file: entity.file, ...(at === undefined ? {} : { line: at }) };
+  };
+  return [
+    item("what", "what", textOf(spec.what), places?.what),
+    item("why", "why", textOf(spec.why), places?.why),
+    ...listOf<{ name?: unknown; shape?: unknown }>(spec.fields).map((field, index) =>
+      item(`fields.${textOf(field?.name)}`, "field", shapeText(world, field?.shape), places?.fields[index]),
+    ),
+  ];
+}
+
+/**
  * The item a reference names as the prompt prints it (Failure's oneLine), exactly and case-sensitive (R5); undefined
  * when none does.
  */
 export function find(items: readonly SpecItem[], ref: string): SpecItem | undefined {
   return items.find((item) => oneLine(item.ref) === ref);
+}
+
+/** Whether uses edges include an entity's data port: the prompt then says what that allows. */
+export function usesData(uses: readonly Target[]): boolean {
+  return uses.some((target) => target.entity !== undefined);
+}
+
+/** An entity's fields in one line, for the prompt's dependencies: `id: stable; buyer: Buyer (Buyer: …)`. */
+export function fieldsText(world: LoadedWorld, fields: unknown): string {
+  const list = Array.isArray(fields) ? (fields as { name?: unknown; shape?: unknown }[]) : [];
+  return list.map((field) => `${String(field?.name)}: ${shapeText(world, field?.shape)}`).join("; ");
 }

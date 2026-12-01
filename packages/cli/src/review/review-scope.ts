@@ -6,7 +6,7 @@ import { findNode } from "../shared/node-path.ts";
 import { ProjectFiles } from "../shared/project-files.ts";
 import { invalidFrom, type Report } from "../shared/report.ts";
 import { compareText, nameInProject, suggestedCommand } from "../shared/world-path.ts";
-import { list, type SpecItem, type Target, targets } from "./spec-items.ts";
+import { entityItems, list, type SpecItem, type Target, targets } from "./spec-items.ts";
 
 /** The deprecation a reviewed node is under: the note, the node carrying it and where that node is written. */
 export interface ScopeDeprecation {
@@ -37,6 +37,8 @@ export interface Scope {
   readonly drafts: readonly Placeholder[];
   /** The deprecation the node is under, its own or a dome's around it (R8); absent when it is under none. */
   readonly deprecated?: ScopeDeprecation;
+  /** The loaded world, for wording entities in the prompt; absent for an entity's review, which uses none. */
+  readonly world?: LoadedWorld;
 }
 
 /**
@@ -49,7 +51,8 @@ function scope(root: string, world: LoadedWorld, position: number): Scope {
   const node = world.nodes[position];
   if (node === undefined) throw new Error(`no node at position ${position}`);
   const { spec, path } = node;
-  if (node.children.length > 0) {
+  // Entity children make a dome too.
+  if (node.children.length > 0 || node.entities.length > 0) {
     throw new CliError(
       `${path} is a dome, and a review covers one leaf; ${suggestedCommand("tree", [path], root)} lists its children`,
     );
@@ -94,14 +97,64 @@ function scope(root: string, world: LoadedWorld, position: number): Scope {
 }
 
 /**
+ * The scope of a review of the entity at `position` (R9): its what, why and fields as items, the files of its source,
+ * no dependencies. An entity without source, or whose source matches no file, is one CliError saying why.
+ */
+function entityScope(root: string, world: LoadedWorld, position: number): Scope {
+  const entity = world.entities[position];
+  if (entity === undefined) throw new Error(`no entity at position ${position}`);
+  const { spec, path } = entity;
+  const source: unknown[] = Array.isArray(spec.source) ? spec.source : [];
+  const entries = source.filter((entry) => typeof entry === "string");
+  if (entries.length === 0) {
+    throw new CliError(
+      `${path} has no source to review: it is not built yet; review an entity whose source lists its code`,
+    );
+  }
+  const project = new ProjectFiles(root);
+  const named = entries.flatMap((entry) => project.expand(entry) ?? []);
+  const files = [...new Set(named.map((file) => nameInProject(root, file)))].sort(compareText);
+  if (files.length === 0) {
+    const check = suggestedCommand("check", [], root);
+    throw new CliError(`${path}'s source matches no file; ${check} names the entry to fix`);
+  }
+  const items = entityItems(world, position);
+  const deprecation = deprecationOf(world, entity);
+  return {
+    node: path,
+    specFile: entity.file,
+    items,
+    example: items.find((item) => item.kind === "field")?.ref ?? "what",
+    files,
+    uses: [],
+    drafts: [],
+    ...(deprecation
+      ? {
+          deprecated: {
+            note: deprecation.note,
+            by: deprecation.by.path,
+            own: deprecation.by === entity,
+            file: deprecation.by.file,
+            ...(deprecation.by.line === undefined ? {} : { line: deprecation.by.line }),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * Both programs' first steps (R6): load the world from the project directory `root` (named from the cwd), find the
- * node at hierarchy path `node`, its scope. A path naming no node or a node that is not reviewable is the invalid
+ * node or entity at hierarchy path `node`, its scope. A path naming no node or a node that is not reviewable is the invalid
  * Report of its one line; no world or a load failure is thrown, for the program to report as failed.
  */
 export async function scopeAt(root: string, node: string): Promise<Scope | Report> {
   const world = await loadWorld(root);
   try {
-    return scope(root, world, findNode(world, node, root));
+    // An entity is found by its exact path; anything else is a node's, with findNode's help on a miss.
+    const exact = node.endsWith("/") ? node.slice(0, -1) : node;
+    const entity = world.entities.findIndex((at) => at.path === exact);
+    if (entity !== -1) return entityScope(root, world, entity);
+    return { ...scope(root, world, findNode(world, node, root)), world };
   } catch (error) {
     if (error instanceof CliError) return invalidFrom(error);
     throw error;

@@ -229,7 +229,8 @@ export function scopeView(scene, scope) {
       const { look, side } = EXTERNAL_LOOKS[node.externalType] ?? EXTERNAL_LOOKS.api;
       items.set(key, { key, kind: "external", node: index, name: node.name, side, look, ports: [] });
     } else if (inside) {
-      const parts = scene.children.get(index).length;
+      // A dome's parts: its nodes and its entities; a node holding only entities is a dome too.
+      const parts = scene.children.get(index).length + (scene.entityChildren.get(index)?.length ?? 0);
       items.set(key, {
         key,
         kind: "island",

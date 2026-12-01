@@ -105,7 +105,7 @@ test("no nuhokai/, or a file there, is one NoWorldError and nothing is read; a m
   expect(missing).not.toBeInstanceOf(NoWorldError);
 });
 
-test("after init, without node_modules, loads Example named by its export plus its placeholder", async () => {
+test("after init, without node_modules, loads Example named by its export plus its placeholder and entity", async () => {
   const repo = tempDir();
   expect((await runInit(repo)).outcome).toBe("ok");
   expect(existsSync(join(repo, "node_modules"))).toBe(false);
@@ -124,8 +124,19 @@ test("after init, without node_modules, loads Example named by its export plus i
       what: "Greets whoever calls it by name.",
       why: "Only an example to copy from: replace it with the first real node.",
       source: [],
-      ports: [{ name: "greet", kind: "call", purpose: "Say hello", input: "a name", output: "a greeting" }],
+      ports: [
+        {
+          name: "greet",
+          kind: "call",
+          purpose: "Say hello",
+          input: "a name",
+          output: [{ entity: "01a17290-3f10-7c54-8e51-0b63d9f2a7c5" }],
+        },
+      ],
     },
+  ]);
+  expect(loaded.entities.map((entity) => [entity.path, entity.spec.fields.map((field) => field.name)])).toEqual([
+    ["Greeting", ["to", "text"]],
   ]);
   expect(loaded.placeholders).toEqual([
     { kind: "call", description: "Describe what this node has to do", name: "later", users: [EXAMPLE_ID] },

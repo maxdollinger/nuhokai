@@ -40,9 +40,17 @@ export const TreeLines = node({
       text: "A printed dome whose children are not printed is collapsed: its path followed by '/ (<n>)', n its direct children, e.g. 'Check/ (5) | src/check/** | Ensure the specs follow the rules.'. A start that is a leaf prints one line.",
     },
     { id: "R6", text: "Same world, directory, start and level → the same lines." },
+    {
+      id: "R7",
+      text: "Entities print as nodes do, among their siblings after the nodes, their path marked '◆ ' ('◆ Shop/Order | src/orders/order.ts | A customer's order.'); a collapsed dome's n counts its nodes and entities.",
+    },
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
   testCases: [
+    {
+      text: "Shop holding Order, Buyer at the top level: level 1 → Shop/ (3) and ◆ Buyer after the top-level nodes; from Shop, level 0 → its nodes, then ◆ Shop/Order.",
+      demonstrates: ["R7"],
+    },
     {
       text: "Example world, no start, level 1 → Postgres, AuditLog, Shop/ (2), each with its source, what and why (Postgres, external, without Why:); level 0 → also Shop/Orders and Shop/Stock, Shop not collapsed.",
       demonstrates: ["R1", "R4", "R5"],

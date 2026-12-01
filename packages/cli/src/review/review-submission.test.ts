@@ -149,7 +149,7 @@ test("R2, R4: a file whose name holds spaces is cited and printed as the prompt 
   temps.push(root);
   expect((await runInit(root)).outcome).toBe("ok");
   const spec = join(root, "nuhokai/example.ts");
-  writeFileSync(spec, readFileSync(spec, "utf8").replace("source: [],", 'source: ["src/**"],'));
+  writeFileSync(spec, readFileSync(spec, "utf8").replace("source: [],\n  ports", 'source: ["src/**"],\n  ports'));
   mkdirSync(join(root, "src/assets"), { recursive: true });
   writeFileSync(join(root, "src/assets/Screen Shot.png"), "one\ntwo");
   const file = `${root}/src/assets/Screen Shot.png`;
@@ -174,7 +174,10 @@ test("R5: reviewing a deprecated node is one warning with its note beside the fi
   const spec = join(root, "nuhokai/example.ts");
   writeFileSync(
     spec,
-    readFileSync(spec, "utf8").replace("source: [],", 'deprecated: "use Greeter.greet",\n  source: ["src/**"],'),
+    readFileSync(spec, "utf8").replace(
+      "source: [],\n  ports",
+      'deprecated: "use Greeter.greet",\n  source: ["src/**"],\n  ports',
+    ),
   );
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src/example.ts"), "export {};\n");

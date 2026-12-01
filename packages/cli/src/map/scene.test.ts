@@ -70,7 +70,8 @@ test("top level: Stock's Postgres lane and the notifyCustomer hole start at Shop
   expect(top.air).toEqual([]);
   expect(top.items.Postgres).toMatchObject({ kind: "external", look: "db", side: 1 });
   expect(top.items.AuditLog).toMatchObject({ kind: "island", abstract: true, complexity: "simple" });
-  expect(top.items.Shop).toMatchObject({ kind: "island", dome: true, parts: 2 });
+  // Its parts: Orders, Stock, Order and OrderLine.
+  expect(top.items.Shop).toMatchObject({ kind: "island", dome: true, parts: 4 });
   expect(top.items[HOLE]).toMatchObject({ kind: "hole", side: 1, portKind: "call" });
 });
 
