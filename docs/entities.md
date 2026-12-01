@@ -8,7 +8,6 @@ specs (`packages/world/nuhokai/world-format.ts`, `packages/cli/nuhokai/**`) and 
 Today every shape crossing a port is prose (`Shape = string`): `input: "order id and requested quantity"`. That was
 on purpose, and the prose half stays. What is missing is the **nouns**. The same `Order` shows up in a dozen ports
 as a dozen slightly different strings, and nothing says:
-
 - which data objects the system has, and what each one is for;
 - who owns an object (the one node that is its source of truth);
 - which ports pass which object, so an agent can find every port it breaks when it changes `Order`;
@@ -173,17 +172,17 @@ map: see open question 2 for the schema version.
 
 ### Check (DataRules and SourceRules)
 
-| Rule                                                                                                    | Severity |
-| ------------------------------------------------------------------------------------------------------- | -------- |
-| Entity id duplicates a node's, the world's or another entity's id                                       | error    |
-| Entity listed twice (in two owners, or twice in one), at the second listing                              | error    |
-| Entity exported but not reachable from the world                                                         | warning  |
-| A shape or field references an entity that is not reachable                                              | error    |
-| Two entities of one owner share a name                                                                   | error    |
-| Blank `what` or `why`; missing `why` on an entity whose owner is not external                            | error    |
-| `source` outside the world's source, or a glob matching no files (existing SourceRules)                  | error    |
-| A port shape references a deprecated entity, unless the node is deprecated itself (with the note)        | warning  |
-| A field name is reserved or empty (where tsc cannot see it, e.g. a widened string)                       | error    |
+| Rule                                                                                              | Severity |
+| ------------------------------------------------------------------------------------------------- | -------- |
+| Entity id duplicates a node's, the world's or another entity's id                                 | error    |
+| Entity listed twice (in two owners, or twice in one), at the second listing                       | error    |
+| Entity exported but not reachable from the world                                                  | warning  |
+| A shape or field references an entity that is not reachable                                       | error    |
+| Two entities of one owner share a name                                                            | error    |
+| Blank `what` or `why`; missing `why` on an entity whose owner is not external                     | error    |
+| `source` outside the world's source, or a glob matching no files (existing SourceRules)           | error    |
+| A port shape references a deprecated entity, unless the node is deprecated itself (with the note) | warning  |
+| A field name is reserved or empty (where tsc cannot see it, e.g. a widened string)                | error    |
 
 As today, check re-checks what tsc already checked only when tsc found no error, so no break is reported twice.
 
@@ -203,7 +202,6 @@ World-level entities print under the world.
 ### Review
 
 The review prompt includes, for the reviewed node:
-
 - every entity it owns, with what, why and fields, and the entity's `source` in the review scope;
 - every entity its ports' shapes name, as a short reference (name, owner, what) in the context it reads.
 
@@ -218,7 +216,6 @@ feature without extra docs.
 ## Plan
 
 Each step is one PR, green on `bun test && bun run typecheck && bun run check`, specs updated before the code.
-
 1. **Format types (`@nuhokai/world`).** `EntityBrand`, `EntityRef<Id>`, `EntityDraft<Id>`, `entity()`, `ShapeDef`
    in every shape position, `entities` on `node()` and `defineWorld()`. Forbidden messages for a node, port, draft
    or string in `entities`, for a node or port in a shape, and for reserved field names. A missing `why` is
