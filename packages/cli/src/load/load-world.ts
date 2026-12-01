@@ -16,6 +16,7 @@ import { checkerPath, withChecker } from "../shared/checker-client.ts";
 import { errorLine, oneLine } from "../shared/failure.ts";
 import { requireWorld } from "../shared/inspect.ts";
 import { type ComponentRef, joinPath, nameNodes } from "../shared/node-path.ts";
+import { SHAPE_KEYS } from "../shared/shapes.ts";
 import { isInside, nameInWorld, WORLD_GENERATED_DIR, WORLD_INDEX } from "../shared/world-path.ts";
 import {
   type At,
@@ -590,23 +591,26 @@ async function specOf(
   return { spec, uses, implements: contracts };
 }
 
-/** A port definition as plain data, its shapes (input, output, errors, payload) read as the node spec's `Shape`. */
+/**
+ * R17: a port definition as plain data, its shapes (Shapes.SHAPE_KEYS: input, output, each error, payload) read as the
+ * node spec's `Shape`. An errors field that is no list is left to plain, which keeps it as written for check.
+ */
 function portData(reader: Reader, port: Rec, where: At, path: string): unknown {
   const at = (key: string) => reader.propertyAt(port, key) ?? where;
+  const rest: Record<string, Val> = { ...port };
   const shapes: Record<string, unknown> = {};
-  for (const key of ["input", "output", "payload"]) {
-    if (port[key] !== undefined) shapes[key] = shape(reader, port[key], at(key), `${path}.${key}`);
+  for (const key of SHAPE_KEYS) {
+    const value = port[key];
+    if (value === undefined || (key === "errors" && !Array.isArray(value))) continue;
+    shapes[key] =
+      Array.isArray(value) && key === "errors"
+        ? value.map((error, index) =>
+            shape(reader, error, reader.itemAt(value, index) ?? at(key), `${path}.${key}[${index}]`),
+          )
+        : shape(reader, value, at(key), `${path}.${key}`);
+    delete rest[key];
   }
-  const errors = port.errors;
-  if (Array.isArray(errors)) {
-    shapes.errors = errors.map((error, index) =>
-      shape(reader, error, reader.itemAt(errors, index) ?? at("errors"), `${path}.errors[${index}]`),
-    );
-  }
-  const { input: _input, output: _output, payload: _payload, errors: _errors, ...rest } = port;
-  // A shape field that is no shape and no list (errors: "x") is left to plain, which keeps it as written for check.
-  const kept = Array.isArray(errors) ? rest : { ...rest, ...(errors === undefined ? {} : { errors }) };
-  return { ...(plain(reader, kept, where, path) as object), ...shapes };
+  return { ...(plain(reader, rest, where, path) as object), ...shapes };
 }
 
 /** An entity's EntitySpec: its static fields as plain data, its fields read as shapes. */

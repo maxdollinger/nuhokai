@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadWorld } from "../load/load-world.ts";
+import { entityIdsOfPort, shapeWords } from "../shared/shapes.ts";
 import {
   conesOf,
   detailsOf,
+  entitiesNamedBy,
   entityDetailsOf,
   freeAngle,
   landingOf,
@@ -17,6 +19,7 @@ import {
   savedAngles,
   scopeView,
   search,
+  shapeText,
 } from "./scene.js";
 
 const EXAMPLE = join(import.meta.dir, "../../../world/example");
@@ -87,6 +90,7 @@ test("a world without a name, or with a blank one, still calls its top level Wor
   const unnamed: MapWorld = {
     id: "w",
     nodes: [],
+    entities: [],
     placeholders: [],
   };
 
@@ -153,6 +157,7 @@ test("an edge listing a call and an event port is a lane and an air route; group
       leaf("b", "B", { group: "core", edges: [{ kind: "uses", to: "a", port: ["run", "ran"] }] }),
       leaf("c", "C", { external: true, externalType: "caller", edges: [{ kind: "uses", to: "b", port: ["x"] }] }),
     ],
+    entities: [],
     placeholders: [],
   };
 
@@ -185,6 +190,7 @@ test("a call cycle between islands still gets finite levels", () => {
     mapScene({
       id: "w",
       nodes: [leaf("a", "b"), leaf("b", "a")],
+      entities: [],
       placeholders: [],
     }),
     null,
@@ -352,6 +358,7 @@ test("complexity is estimated from the spec: ports, uses outside itself, holes, 
       }),
       spec("peer", { parent: "dome", ports: ports("x"), edges: [uses("util", "a", "b")] }),
     ],
+    entities: [],
     placeholders: [{ kind: "call", description: "later", name: "later", users: ["peer"] }] as never,
   });
 
@@ -389,7 +396,7 @@ test("complexity has three steps: simple under 10, mid from 10, complex from 16;
   });
   const many = (count: number) => Array.from({ length: count }, (_, at) => ({ id: `R${at}`, text: "r" }));
   const nodes = [spec("a", many(9)), spec("b", many(10)), spec("c", many(15)), spec("d", many(16)), spec("e", "odd")];
-  const scene = mapScene({ id: "w", nodes: nodes as MapWorld["nodes"], placeholders: [] });
+  const scene = mapScene({ id: "w", nodes: nodes as MapWorld["nodes"], entities: [], placeholders: [] });
 
   expect(scene.complexity.map((complexity) => complexity?.level)).toEqual([
     "simple",
@@ -399,7 +406,12 @@ test("complexity has three steps: simple under 10, mid from 10, complex from 16;
     "simple",
   ]);
   expect(scene.complexity[4]?.score).toBe(0);
-  const bare = mapScene({ id: "w", nodes: [spec("f", undefined)] as MapWorld["nodes"], placeholders: [] });
+  const bare = mapScene({
+    id: "w",
+    nodes: [spec("f", undefined)] as MapWorld["nodes"],
+    entities: [],
+    placeholders: [],
+  });
   expect(detailsOf(bare, 0).complexity).toEqual({ level: "simple", parts: "" });
 });
 
@@ -416,7 +428,7 @@ test("the click panel shows a deprecation note, trimmed; a blank one says nothin
     source: [],
     deprecated,
   });
-  const scene = mapScene({ id: "w", nodes: [spec(" use New.run "), spec("  ")], placeholders: [] });
+  const scene = mapScene({ id: "w", nodes: [spec(" use New.run "), spec("  ")], entities: [], placeholders: [] });
 
   expect(detailsOf(scene, 0).deprecated).toBe("use New.run");
   expect(detailsOf(scene, 1).deprecated).toBeNull();
@@ -437,6 +449,7 @@ test("two holes sharing a description stay two, each with its sorted users", () 
   const loaded: MapWorld = {
     id: "w",
     nodes: [leaf("a"), leaf("b"), leaf("c")],
+    entities: [],
     placeholders: [
       { kind: "call", description: "notify", users: ["c", "a"] },
       { kind: "call", description: "notify", users: ["b"] },
@@ -560,6 +573,7 @@ test("a hit lands in its home scope: a node's parent, a port's node, a hole once
       ],
       key: key("Stock"),
       node: indexOf("Stock"),
+      entity: null,
       port: null,
     },
   ]);
@@ -584,6 +598,7 @@ test("a hit lands in its home scope: a node's parent, a port's node, a hole once
       ],
       key: "tbd:0",
       node: null,
+      entity: null,
       port: null,
     },
   ]);
@@ -623,6 +638,7 @@ test("a hole's home is the deepest scope holding all its users", () => {
   const nested = mapScene({
     id: "w",
     nodes: [leaf("a"), leaf("b"), leaf("c", "b")],
+    entities: [],
     placeholders: [
       { kind: "call", description: "notify", users: ["c", "a"] },
       { kind: "call", description: "log", users: ["c"] },
@@ -701,6 +717,7 @@ test("subsequence hits light when no better hit lights anything in the open scop
   const nested = mapScene({
     id: "w",
     nodes: [leaf("A"), leaf("Directive", "A"), leaf("dec")],
+    entities: [],
     placeholders: [],
   });
   const hits = search(nested, "dec");
@@ -723,6 +740,7 @@ test("a node found by its name's start ranks with its own port that matches bett
       { ...leaf("Reload"), ports: [loadPort] },
       leaf("load"),
     ],
+    entities: [],
     placeholders: [],
   });
   const load = search(ranked, "load");
@@ -788,6 +806,7 @@ function leaves(uses: Record<string, string[]>): MapWorld {
           : { kind: "uses" as const, to: target, port: ["p"] },
       ),
     })),
+    entities: [],
     placeholders: [],
   };
 }
@@ -907,4 +926,18 @@ test("entities: a delegate cycle in an unchecked world ends the walk to an entit
     placeholders: [],
   } as unknown as MapWorld;
   expect(entityDetailsOf(mapScene(data), 0).name).toBe("E");
+});
+
+test("scene.js's shape helpers mirror shared/shapes.ts: the same answers on every port and field of the example", () => {
+  const name = (id: string) => world.entities.find((entity) => entity.id === id)?.name ?? id;
+  for (const node of world.nodes) {
+    for (const port of node.ports ?? []) {
+      expect(entitiesNamedBy(port), `${node.name}.${port.name}`).toEqual(entityIdsOfPort(port));
+      const shapes = [port.kind === "call" ? port.input : undefined, port.kind === "event" ? port.payload : undefined];
+      for (const shape of shapes) expect(shapeText(scene, shape)).toBe(shapeWords(shape, name));
+    }
+  }
+  for (const entity of world.entities) {
+    for (const field of entity.fields) expect(shapeText(scene, field.shape)).toBe(shapeWords(field.shape, name));
+  }
 });

@@ -263,7 +263,7 @@ if(item.kind==='entity'){const c=sc.cones.get(item.key),up=c.usedBy.all,top=0.85
   return{id:item.key,kind:'data',item:item,node:null,ent:ent,seed:ent.id,side:0,top:top,up:up,dn:0,rings:rings,R:rings.outer+0.3};}
 if(item.kind==='external')return{id:item.key,kind:'ext',item:item,node:node,side:item.side};
 if(item.kind==='hole')return{id:item.key,kind:'hole',item:item,node:null,side:item.side};
-return{id:item.key,kind:'ghost',item:item,node:node,ent:item.entity===undefined?null:MAP.entities[item.entity],orange:item.kind==='entry',side:item.side};});
+return{id:item.key,kind:'ghost',item:item,node:node,ent:item.entity==null?null:MAP.entities[item.entity],orange:item.kind==='entry',side:item.side};});
 if(!specs.length)specs.push({id:'self',kind:'empty',side:0,R:2.4});
 const islands=view.items.filter(item=>item.kind==='island');const maxL=islands.length?Math.max(...islands.map(item=>item.level)):0;sc.maxL=maxL;
 // level height: LV up to 6 levels, then the stack keeps the height of 6

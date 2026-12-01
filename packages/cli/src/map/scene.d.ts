@@ -8,8 +8,8 @@ export interface MapWorld {
   readonly name?: string;
   readonly source?: readonly unknown[];
   readonly nodes: readonly NodeSpec[];
-  /** Each entity as its EntitySpec, in walk order; none when absent. */
-  readonly entities?: readonly EntitySpec[];
+  /** Each entity as its EntitySpec, in walk order. */
+  readonly entities: readonly EntitySpec[];
   readonly placeholders: readonly Placeholder[];
 }
 
@@ -102,8 +102,8 @@ export type OuterItem =
       readonly key: string;
       readonly kind: "outside";
       readonly node: number | null;
-      /** The entity it stands for, when it is one outside the scope. */
-      readonly entity?: number;
+      /** The entity it stands for when it is one outside the scope; null for a node or an id missing from the world. */
+      readonly entity: number | null;
       readonly name: string;
       readonly side: 1;
       readonly ports: readonly string[];
@@ -216,6 +216,8 @@ export interface Hit {
   readonly key: string;
   /** The node, a port's node; null for a hole or an entity. */
   readonly node: number | null;
+  /** The entity, for an entity hit; null otherwise. */
+  readonly entity: number | null;
   /** A port's name, which its node's details mark; null for a node or hole. */
   readonly port: string | null;
 }
@@ -245,6 +247,10 @@ export function mapScene(world: MapWorld): Scene;
 export function scopeView(scene: Scene, scope: Scope): ScopeView;
 export function detailsOf(scene: Scene, index: number): Details;
 export function entityDetailsOf(scene: Scene, index: number): Details;
+/** A shape in words, its entities by name: shared/shapes.ts's shapeWords, mirrored. */
+export function shapeText(scene: Scene, shape: unknown): string;
+/** The entity ids a port's shapes name: shared/shapes.ts's entityIdsOfPort, mirrored. */
+export function entitiesNamedBy(port: unknown): string[];
 export function search(scene: Scene, query: string): Hit[];
 export function landingOf(scene: Scene, view: ScopeView, key: string): Landing | null;
 export function lightsFor(scene: Scene, view: ScopeView, hits: readonly Hit[]): Light[];

@@ -1,7 +1,7 @@
 import type { EntitySpec, NodeSpec } from "@nuhokai/world/node-spec";
 import type { LoadedNode, LoadedWorld } from "../load/load-world.ts";
 import { oneLine } from "../shared/failure.ts";
-import { childrenOf } from "../shared/node-path.ts";
+import { childrenOf, partsOf } from "../shared/node-path.ts";
 import { nameInProject } from "../shared/world-path.ts";
 
 /** What a node without source prints in the source field. */
@@ -27,7 +27,7 @@ export function renderTree(world: LoadedWorld, root: string, start: number | nul
   const visit = (node: LoadedNode | undefined, depth: number) => {
     if (!node) return;
     const open = level === 0 || depth < level;
-    const inside = node.children.length + node.entities.length;
+    const inside = partsOf(node);
     const collapsed = inside > 0 && !open;
     lines.push(line(root, node.spec, `${node.path}${collapsed ? `/ (${inside})` : ""}`));
     if (!open) return;
