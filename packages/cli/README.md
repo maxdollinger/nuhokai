@@ -69,10 +69,12 @@ directory, so it opens as printed: `nuhokai/.generated/map.html` without `--path
 `init` writes those four files and nothing else. `index.ts` carries a fresh world id, generated per run, so two
 projects never share per-world state such as the map's saved layout; everything else is the same per CLI version. An
 existing `nuhokai/` directory is left untouched: it prints one line and exits 0, so re-running is always safe. A file at that path is an error. The example node exists because
-the format rejects an empty world, and it shows a port, a `tbd` port and a `uses` edge to copy from.
+the format rejects an empty world, and it shows a port, a `tbd` port and a `uses` edge to copy from, beside one entity,
+`Greeting`, which the port passes.
 
 `check` loads the world once, then type-checks it with the CLI's pinned checker and `nuhokai/tsconfig.json` beside
-the spec rules on the loaded world (unique ids, orphans, `uses` scope, sibling names, uses of deprecated nodes, the rules tsc leaves to `check`,
+the spec rules on the loaded world (unique ids, orphans, `uses` scope, sibling names, uses of deprecated nodes and entities, which entities a
+port or field may name, the rules tsc leaves to `check`,
 and every `source` entry against the project's files, a glob never listing through a symlink to a directory, as git does); the code check runs only when neither found an error, and finds nothing
 yet. Every finding is one stdout line, `<severity>: <file>:<line>: <node>: <rule>; <fix>`, naming a node by its path
 from the world; there is no column, the line is where an editor or agent jumps, and findings that would print the same
@@ -90,10 +92,12 @@ sits at that very position, one of the two: that finding when it says what to do
 so every reason the check failed is in one list in one format.
 
 `map` loads the world as it reads, without running `check`, and writes `nuhokai/.generated/map.html`. The map is
-one self-contained HTML file that opens offline, showing islands, domes, edges and `tbd` placeholders, each island
+one self-contained HTML file that opens offline, showing islands, domes, edges, entities and `tbd` placeholders, each island
 coloured by its complexity in three steps (simple, mid, complex). The map estimates it from the spec alone: the ports a
 node offers, the ports and `tbd` holes it uses outside itself, its requirements and the nodes inside it, so a dome is
-judged as one component at its own level. A search box (`/` or Ctrl/⌘K) finds nodes and ports by name (`stock reserve` names a port
+judged as one component at its own level. Entities lie as flat slabs among the islands, below the nodes that use their
+data port, with data lanes in their own colour; an entity's panel lists its fields, the nodes using it and the ports
+passing it. A search box (`/` or Ctrl/⌘K) finds nodes, entities and ports by name (`stock reserve` names a port
 with its node) and `tbd` placeholders by export name or description in every scope, lights them in the open scope and jumps to one
 with Enter or a click. It never opens a browser. The map remembers moved islands per browser, under the world's id
 and by node id, so a regenerated map keeps them and two projects' maps never share them.
@@ -108,14 +112,16 @@ imported from a package, a statement block in `uses`, a top-level statement) is 
 `Check/ (5) | src/check/** | `nuhokai check`: reports every place … Why: So a person, agent or CI step …` Every line carries the node's full hierarchy path
 (names joined by `/`, as `check` names nodes), so it still makes sense after `grep` and can be passed back as is:
 `nuhokai tree Check -L 2` starts from Check and prints two levels below it. `-L`/`--level` defaults to 1, and `0` prints
-everything; a dome cut off by the level shows `/ (<n>)` and its child count. Sources print from the current directory,
+everything; a dome cut off by the level shows `/ (<n>)` and its child count. Entities print among their siblings, after
+the nodes, marked: `◆ Shop/Order | src/orders/order.ts | A customer's order.` Sources print from the current directory,
 like every other path, and the whole what and why stay on the line (`Why:` is left out for an external without one). Like `map`, `tree` does not run `check`. A path that
 names no node exits 2 with the closest match (``did you mean `nuhokai tree Check/SpecCheck`?``, a command to run as printed) or the `tree` command listing where it
 went wrong.
 
 `review` lets the user's own coding agent review one leaf's code against its spec, in two steps that keep no state
 and call no model. `nuhokai review Tree/PrintTree` prints a prompt for the agent: the node's spec items, its files,
-what it may use, and the JSON to answer with. The agent pipes that JSON to `nuhokai review --submit`, which validates
+what it may use (an entity whose data port it uses with its fields), and the JSON to answer with. An entity is
+reviewed on its own by its path, `nuhokai review Shop/Order`: its code against its what, why and fields. The agent pipes that JSON to `nuhokai review --submit`, which validates
 it and prints each finding as `check` does, then the summary. A deprecated node stays reviewable: the prompt names its
 note (its own, or that of a dome around it) and marks each deprecated dependency, and `--submit` adds one warning that
 the reviewed node is deprecated. It exits 0 when the review passes (warnings allowed), 1

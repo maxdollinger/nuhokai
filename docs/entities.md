@@ -1,7 +1,7 @@
 # Entities: plan and spec
 
-Status: proposal, nothing implemented. Once agreed, the spec moves into the node specs
-(`packages/world/nuhokai/world-format.ts`, `packages/cli/nuhokai/**`) and from there into code.
+Status: implemented. The spec lives in the node specs (`packages/world/nuhokai/world-format.ts`,
+`packages/cli/nuhokai/**`); this page keeps the design and its decisions in one place.
 
 ## Why
 
@@ -181,16 +181,17 @@ string. No version bump: `node@1` is widened in place, and `EntitySpec` has no s
 
 **Check** (DataRules and SourceRules); as today, nothing tsc already reported is repeated.
 
-| Rule                                                                                            | Severity |
-| ----------------------------------------------------------------------------------------------- | -------- |
-| Duplicate ids, entity listed twice, sibling names clash (the existing rules, entities included) | error    |
-| Entity exported but not reachable from the world                                                | warning  |
-| A shape or field names an entity that is not reachable, or one it cannot see (Visibility)       | error    |
-| Blank or missing `what` or `why`; reserved or empty field name tsc could not see                | error    |
-| `source` outside the world's, or a glob matching no files (the existing SourceRules)            | error    |
-| A port shape or a `uses` edge reaches a deprecated entity (the existing deprecation rule)       | warning  |
+| Rule                                                                                                   | Severity |
+| ------------------------------------------------------------------------------------------------------ | -------- |
+| Duplicate ids, entity listed twice, sibling names clash (the existing rules, entities included)        | error    |
+| Entity exported but not reachable from the world                                                       | warning  |
+| A shape or field names an entity that is not reachable, or one it cannot see (Visibility)              | error    |
+| Blank or missing `what` or `why`; reserved or empty field name tsc could not see                       | error    |
+| `source` outside the world's, or a glob matching no files (the existing SourceRules); it owns no files | error    |
+| A port shape or a `uses` edge reaches a deprecated entity (the existing deprecation rule)              | warning  |
 
-**Tree:** entities print among their siblings, after the nodes, marked as data: `◆ Order: A customer's order…`.
+**Tree:** entities print among their siblings, after the nodes, their path marked as data:
+`◆ Shop/Order | src/orders/order.ts | A customer's order…`; a collapsed dome counts them as children.
 
 **Map:** entities drawn in their dome as flat markers, not towers; data edges in their own style. An entity's panel
 shows what, why, fields, the nodes using its data port and the ports passing it. Search finds entities.
