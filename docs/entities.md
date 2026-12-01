@@ -106,11 +106,35 @@ draft or a look-alike object in a shape fails tsc.
 - Its display name is its export name; its path is its owner's path plus the name (`Shop/Orders/Order`). Names are
   unique among one owner's entities. An entity may share a name with a node.
 
+### Visibility
+
+An entity is visible as its owner is for a `uses` edge, and also from inside: a dome's entities are visible to
+everything within the dome. A node may name an entity, in its port shapes, if:
+1. the entity is owned by the node itself, one of its ancestors, a sibling, or a sibling of an ancestor, or by the
+   world (`defineWorld`'s `entities`); or
+2. the entity is named in the shape of a port the node uses (one of its `uses` edges), including a dome port, whose
+   shape is its child port's, and an inherited port, whose shape is the contract's; or
+3. the entity is named in the shape of a port the node inherits from a contract it implements.
+
+So an entity inside a dome is private to that dome. To make it public there is no export list: the dome exposes a
+child port whose shape names it, and whoever uses that port may name the entity too. Data crosses a boundary only
+through a port, the same way behavior does.
+
+An entity's fields follow the same rule, seen from its owner: `Order.customer` may name `Customer` only if `Orders`
+could name it. A world-level entity sees only world-level entities and those owned by top-level nodes.
+
+A node naming an entity it cannot see is check's error, like an out-of-scope `uses` edge (tsc cannot place it on
+the offending element without the world tree):
+
+```text
+error: nuhokai/billing.ts:14: Billing: Billing.charge names Order, but Order is owned by Shop/Orders, inside Shop; a node names only entities of itself, its ancestors, its siblings and its ancestors' siblings, or ones passed by a port it uses
+  fix: use a port of Shop whose shape names Order and name it there, or move Order up to Shop
+```
+
 ### What is not in v1
 
 - **Field references** (`Order.fields.total` as a typed reference). The handle exposes no fields; a field can be
   added later as a third step or on the handle without breaking the syntax above.
-- **Entity scope or visibility.** In v1, any port may reference any reachable entity. See open question 1.
 - **Inheritance or entity contracts.** An entity is not abstract and implements nothing.
 - **Cardinality as data** (`1..n`). That stays prose: `["one or more", OrderLine]`.
 
@@ -135,7 +159,6 @@ export interface EntityMention {
 export type Shape = string | (string | EntityMention)[];
 
 export interface EntitySpec {
-  schema: "nuhokai/entity@1";
   id: EntityId;
   name: string;
   /** The owning node, or null when the world lists it. */
@@ -153,8 +176,9 @@ entities?: EntityId[];
 ```
 
 In the loaded spec, a lone entity reference becomes the one-part list `[{ entity }]`, and a plain string stays a
-string. Widening `Shape` is a breaking change for code that reads shapes, which means review's `portDetails` and the
-map: see open question 2 for the schema version.
+string. No version changes: `NodeSpec` keeps `schema: "nuhokai/node@1"` and `Shape` is widened in place, and
+`EntitySpec` has no schema field. The CLI's own readers of shapes (review's `portDetails`, the map) are updated in
+the same steps; every authored world stays valid, as a plain string is still a shape.
 
 ## The CLI
 
@@ -172,17 +196,18 @@ map: see open question 2 for the schema version.
 
 ### Check (DataRules and SourceRules)
 
-| Rule                                                                                              | Severity |
-| ------------------------------------------------------------------------------------------------- | -------- |
-| Entity id duplicates a node's, the world's or another entity's id                                 | error    |
-| Entity listed twice (in two owners, or twice in one), at the second listing                       | error    |
-| Entity exported but not reachable from the world                                                  | warning  |
-| A shape or field references an entity that is not reachable                                       | error    |
-| Two entities of one owner share a name                                                            | error    |
-| Blank `what` or `why`; missing `why` on an entity whose owner is not external                     | error    |
-| `source` outside the world's source, or a glob matching no files (existing SourceRules)           | error    |
-| A port shape references a deprecated entity, unless the node is deprecated itself (with the note) | warning  |
-| A field name is reserved or empty (where tsc cannot see it, e.g. a widened string)                | error    |
+| Rule                                                                                                 | Severity |
+| ---------------------------------------------------------------------------------------------------- | -------- |
+| Entity id duplicates a node's, the world's or another entity's id                                    | error    |
+| Entity listed twice (in two owners, or twice in one), at the second listing                          | error    |
+| Entity exported but not reachable from the world                                                     | warning  |
+| A shape or field references an entity that is not reachable                                          | error    |
+| Two entities of one owner share a name                                                               | error    |
+| Blank `what` or `why`; missing `why` on an entity whose owner is not external                        | error    |
+| `source` outside the world's source, or a glob matching no files (existing SourceRules)              | error    |
+| A port shape references a deprecated entity, unless the node is deprecated itself (with the note)    | warning  |
+| A field name is reserved or empty (where tsc cannot see it, e.g. a widened string)                   | error    |
+| A port shape or an entity field names an entity it cannot see (see Visibility), at the port or field | error    |
 
 As today, check re-checks what tsc already checked only when tsc found no error, so no break is reported twice.
 
@@ -229,8 +254,8 @@ Each step is one PR, green on `bun test && bun run typecheck && bun run check`, 
 4. **Tree and review.** Owned entities in the tree; entities in the review prompt and scope.
 5. **Map, phase 1.** Entities in the details panel and search; an entity panel.
 6. **Init and docs.** Example entity in `init`, the root README's example, the format README. Release as a minor
-   version (or major, see open question 2).
-7. **Later.** Map phase 2, field references, and the scope rule if open question 1 says so.
+   version.
+7. **Later.** Map phase 2 and field references.
 
 ## Decisions to record in `world-format.ts`
 
@@ -250,15 +275,21 @@ Each step is one PR, green on `bun test && bun run typecheck && bun run check`, 
 - **Entities share the id space with nodes and are not nodes.** Why: one rule for ids and one form for references
   in tools, but no ports, edges or children, so none of the node rules apply. Rejected: entities as nodes with a
   flag (every node rule would need an exception).
+- **An entity is visible as its owner is in uses scope, and to everything inside its owner; it goes public only
+  through a port.** Why: data leaking across a boundary nobody decided on is the same problem as an undecided
+  dependency, so it gets the same rule; a port is already the one way across a boundary, and a port naming an
+  entity says exactly which data crosses. Rejected: no visibility rule (any node could name another dome's
+  internals); an `exports` list of entities on domes (a second way across a boundary, and an exported entity no
+  port passes says nothing); visibility as tsc errors (needs the world tree, so it would land on `defineWorld`).
+- **No version bump.** `node@1` is widened in place; entities have no schema field. Why: every authored world stays
+  valid, and the only readers of the spec are this repo's CLI, updated in the same steps.
+- **Variants of an entity stay prose.** "The order as placed" is `[Order, "as placed"]`, not a separate
+  `PlacedOrder` entity or a derived-shape feature. Why: the format names the nouns; their exact shape per port is
+  the code's.
 
-## Open questions
+## Settled questions
 
-1. **Scope.** Should a port only name entities its node may see (owned by itself, an ancestor, or a node in its
-   `uses` scope), with a warning otherwise? It would catch data that leaks across a boundary that nobody decided
-   on, the problem nuhokai exists for, but it needs a way for a dome to expose a child's entity. Recommendation:
-   leave it out of v1 and decide with real worlds in hand.
-2. **Schema version.** Widening `Shape` changes `nuhokai/node@1` for every reader. Recommendation: `node@2`
-   together with `entity@1`, and a CLI minor release (the authored format stays backwards compatible: every
-   existing world still compiles).
-3. **Can a field use a port's shape?** E.g. an event payload "the order as placed" is `Order` today; a separate
-   entity `PlacedOrder` would be the precise answer. Recommendation: prose for now.
+1. **Visibility:** as for nodes: owned by the node itself, its ancestors, its siblings or its ancestors' siblings;
+   anything else only through a port the node uses. See Visibility.
+2. **Versioning:** none; see the node spec section.
+3. **Variants:** prose.
