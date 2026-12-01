@@ -19,8 +19,23 @@ function run(project: string) {
 
 const consumer = {
   "a.ts": `
-import { inherited, node } from "../dts/index.ts";
-import { B, C, Contract } from "./b.ts";
+import { entity, inherited, node } from "../dts/index.ts";
+import { B, C, Contract, Line } from "./b.ts";
+// An entity cycle across files: Order names Line in b.ts, which names Order back.
+export const Order = entity({ id: "01a16dd2-bc70-7000-8000-000000000010", what: "o", why: "o", source: [] }).fields(() => ({ lines: ["one or more", Line] }));
+export const Data = node({
+  id: "01a16dd2-bc70-7000-8000-000000000012", what: "d", why: "d", source: [],
+  children: [Order, Line],
+  ports: { orders: Order.data },
+}).edges({});
+export const U = node({
+  id: "01a16dd2-bc70-7000-8000-000000000013", what: "u", why: "u", source: [],
+  ports: { p: { kind: "call", purpose: "p", input: [Order, "x"], output: Line } },
+}).edges({ uses: () => [Order.data, Data.orders] });
+// @ts-expect-error an entity draft is not an entity
+export const V = node({ id: "01a16dd2-bc70-7000-8000-000000000014", what: "v", why: "v", source: [], children: [entity({ id: "x", what: "x", why: "x", source: [] })] }).edges({});
+// @ts-expect-error a node is not a shape
+export const W = node({ id: "01a16dd2-bc70-7000-8000-000000000015", what: "w", why: "w", source: [], ports: { p: { kind: "event", purpose: "p", payload: B } } }).edges({});
 export const A = node({
   id: "01a16dd2-bc70-7000-8000-000000000001", what: "a", why: "a", source: [],
   ports: { x: { kind: "call", purpose: "x" } },
@@ -41,8 +56,9 @@ export const I = node({ id: "01a16dd2-bc70-7000-8000-000000000005", what: "i", w
 export const J = node({ id: "01a16dd2-bc70-7000-8000-000000000006", what: "j", why: "j", source: [] }).edges({ uses: () => [inherited(B, Contract.c)] });
 `,
   "b.ts": `
-import { node } from "../dts/index.ts";
-import { A } from "./a.ts";
+import { entity, node } from "../dts/index.ts";
+import { A, Order } from "./a.ts";
+export const Line = entity({ id: "01a16dd2-bc70-7000-8000-000000000011", what: "l", why: "l", source: [] }).fields(() => ({ order: Order }));
 export const Contract = node({ id: "01a16dd2-bc70-7000-8000-000000000007", abstract: true, what: "c", why: "c", source: [], ports: { c: { kind: "call", purpose: "c" } } }).edges({});
 export const Ext = node({ id: "01a16dd2-bc70-7000-8000-000000000008", external: true, what: "e", why: "e", source: [] }).edges({});
 export const B = node({ id: "01a16dd2-bc70-7000-8000-000000000009", what: "b", why: "b", source: [], ports: { y: { kind: "call", purpose: "y" } } }).edges({ uses: () => [A.x] });

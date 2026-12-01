@@ -66,7 +66,47 @@ export default defineWorld({
   `source` lists the code the world covers, like a node's, relative to the project directory; every node's `source`
   lies under it (`check`).
 
-`node`, `defineWorld`, `inherited` and `tbd` are declared, not implemented: nothing in a world file ever runs.
+## Entities
+
+An **entity** is a component that is data: a declaration of a data object with its what, why, code and fields.
+
+```ts
+import { entity, node } from "@nuhokai/world";
+
+export const Order = entity({
+  id: "01a16dd2-bc14-752c-b0df-585621a330ad",
+  what: "A customer's order: lines, totals and where it stands.",
+  why: "The one record of what was bought; others refer to it, never copy it.",
+  source: ["src/orders/order.ts"],
+}).fields(() => ({
+  customer: Customer,
+  lines: ["one or more", OrderLine],
+  total: "gross, in the order's currency",
+}));
+
+export const Orders = node({
+  …,
+  ports: { place: { kind: "call", purpose: "Place an order", input: [Order, "without id"], output: Order } },
+}).edges({ uses: () => [Order.data] }); // works with orders directly
+```
+
+- **Two steps:** `entity({ id, what, why, source, deprecated? })` infers the handle's type; `.fields(() => ({ … }))`
+  is required (also as `() => ({})`) and returns the handle. `fields` is a function, so entities may reference each
+  other in cycles, also within one file, without annotations.
+- **Shapes** (`input`, `output`, `errors`, `payload` and every field) are prose, an entity, or a list of both read as
+  one phrase: `["one or more", OrderLine]`. Fields stay prose: entities are not a type system for the app.
+- **In the tree:** an entity is listed in `children`, of a dome or of the world, like a node. A node holding one is
+  a dome. An entity is a leaf with no edges, never external or abstract; it shares the node rules for ids, listing,
+  orphans, names and paths.
+- **The data port:** every entity has one port, `data` (`Order.data`, also `Order.ports.data`), of kind `"data"`.
+  `uses: () => [Order.data]` means the node's code works with the entity directly; a shape naming it only means a
+  value passes a port. A dome exposes a direct entity child's data port like any child port:
+  `ports: { orders: Order.data }`. A node's own ports never have kind `"data"`.
+- **Visibility (`check`):** a node names an entity in a shape only if the entity is in its `uses` scope (a sibling
+  of the node or of an ancestor), or a port it uses or inherits passes it. An entity's fields follow the scope rule
+  seen from the entity. So an entity inside a dome is private to it, and goes public only through a port.
+
+`node`, `entity`, `defineWorld`, `inherited` and `tbd` are declared, not implemented: nothing in a world file ever runs.
 `example/` is a complete small world: `example/index.ts` holds its top level and re-exports its nodes, so it
 is the barrel and not a node file; `example/type-errors.ts` lists what must not compile; `nuhokai/world-format.ts` is
 this package described as a node, including its design decisions, and `nuhokai/index.ts` is its world (`init` writes
@@ -120,11 +160,15 @@ A compile-time check fails if the two drift apart.
   and two implemented contracts must not share a port name; requirement ids are unique (non-literal ids are left to
   `check`), and `testCases[].demonstrates` names own requirement ids only (whether an implementor may demonstrate
   a contract's requirement is open in the node spec). Flags that are not literals count as possibly true.
-- **Dome rules checked by tsc:** `children` is a non-empty list of nodes, none external (nor possibly so); a contract
+- **Dome rules checked by tsc:** `children` is a non-empty list of nodes and entities, no node external (nor possibly so); a contract
   may be a child; a dome's ports reference a port of one of its direct children, under a literal, non-reserved name; a
   placeholder is not a child port; a dome has no `externalType`.
-- **World rules checked by tsc:** `defineWorld` needs an `id`, a `name` that is not blank and a `source`; its `children` are not empty and hold nodes only (externals and contracts
+- **World rules checked by tsc:** `defineWorld` needs an `id`, a `name` that is not blank and a `source`; its `children` are not empty and hold nodes and entities only (externals and contracts
   are allowed at the top level); strings, drafts, ports, relations and look-alike objects are rejected.
+- **Entity rules checked by tsc:** an entity needs `what`, `why` and `source`, has no flags and no edges, and is an
+  entity only after `.fields()`; a field name starting with `$` fails. A shape holds prose and entities only, never
+  a node, port or draft; an authored port never has kind `"data"`; `uses` takes an entity's data port, not the
+  entity; a dome exposes only a direct child's data port.
 - **`what` and `why`** say what a node does and why it exists, so a reader knows both before opening its ports or
   code. Neither is blank (`check`'s rule); `why` may be left out on an external node, whose reason is that it is not
   built by us.

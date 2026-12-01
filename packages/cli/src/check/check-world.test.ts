@@ -174,7 +174,7 @@ test("CheckWorld R6: a load error beside an unrelated tsc error in its file stay
   );
   const spreadOut = (await check(spread)).out;
   expect(spreadOut).toHaveLength(2);
-  expect(spreadOut[0]).toContain("a child is a node reference, not a string");
+  expect(spreadOut[0]).toContain("a child is a node or entity reference, not a string");
   expect(spreadOut[1]).toBe("failed: 1 error, 0 warnings");
 
   // A world re-exported from another file: its id's load error is at w.ts, beside tsc's there, so one finding.

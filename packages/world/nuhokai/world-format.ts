@@ -22,6 +22,12 @@ export const WorldFormat = node({
       input: "world id, name, optional description, source, top-level nodes",
       output: "the world, typed",
     },
+    declareEntity: {
+      kind: "call",
+      purpose: "Declare an entity, a component that is data: static fields in entity(), lazy fields in .fields()",
+      input: "entity-spec fields: id, what, why, source, deprecated; then its fields, each a shape",
+      output: "typed entity handle exposing its one port, data",
+    },
     referenceInherited: {
       kind: "call",
       purpose: "Reference a port inherited from an implemented contract",
@@ -74,6 +80,18 @@ export const WorldFormat = node({
       text: "A node says what it does in what and why it exists in why. A node without what, or one whose external flag is literal false without why, fails tsc; an external may leave why out. Blank ones, and a why missing where the flag is not literal, are check's. Ports keep purpose.",
     },
     {
+      id: "R14",
+      text: "An entity is declared with entity(static).fields(() => fields) and listed in children, of a dome or of the world, like a node; a node holding one is a dome. Entities reference each other in cycles, also within one file, without annotations.",
+    },
+    {
+      id: "R15",
+      text: "Shapes (input, output, errors, payload, entity fields) are prose, an entity, or a list of both; a node, port, draft or look-alike in a shape fails tsc.",
+    },
+    {
+      id: "R16",
+      text: "Every entity has one port, data, of kind data: accepted in uses and, for a direct entity child, in a dome's ports; never authored on a node, and the entity itself is not a port reference.",
+    },
+    {
       id: "C1",
       kind: "constraint",
       text: "Types only: no runtime code and no dependencies; world files are read by tools, never run.",
@@ -120,6 +138,18 @@ export const WorldFormat = node({
       demonstrates: ["R9"],
     },
     { text: "defineWorld without an id fails typecheck; a world keeps its id.", demonstrates: ["R10"] },
+    {
+      text: "Basket and Buyer reference each other in one file, and Order and Line across two files of the emitted .d.ts, without annotations; a dome lists them as children; an entity draft as a child fails typecheck.",
+      demonstrates: ["R14"],
+    },
+    {
+      text: "A shape naming entities compiles; a node, a data port or an entity draft in a shape fails typecheck.",
+      demonstrates: ["R15"],
+    },
+    {
+      text: "uses: () => [Basket.data] and a dome port baskets: Basket.data compile; kind: 'data' in a node's ports, Basket in uses and a non-child's data port in a dome fail typecheck.",
+      demonstrates: ["R16"],
+    },
     {
       text: "A node without why fails typecheck; the same node external compiles; a node without what fails typecheck.",
       demonstrates: ["R13"],
@@ -329,6 +359,64 @@ export const WorldFormat = node({
           option: "A tsc error on a uses edge to a deprecated node",
           why: "tsc has no warnings, and an error would break every existing dependent the day a node is deprecated.",
         },
+      ],
+    },
+    {
+      decision: "Entities are declared in two steps: entity(static fields) is generic, .fields(() => fields) is not.",
+      why: "Entities reference each other in cycles; one generic call infers through them and fails tsc (TS7022). It is the same split as node and .edges().",
+      rejected: [
+        { option: "Fields in the one entity() call", why: "A cycle of entities fails tsc (TS7022, TS7023)." },
+        {
+          option: "Fields as a plain object in step two",
+          why: "Two entities referencing each other in one file fail TS2448.",
+        },
+      ],
+    },
+    {
+      decision: "An entity is a child: listed in children like a node, and a node holding one is a dome.",
+      why: "A boundary is its children, data included; one tree gives one set of rules for ids, listing, orphans, paths, names and scope.",
+      rejected: [
+        { option: "An entities field on nodes and the world", why: "A second hierarchy with its own rules." },
+        {
+          option: "A leaf staying a leaf with entity children",
+          why: "Every dome rule would have to ask what kind of child it has.",
+        },
+        {
+          option: "owner: Orders on the entity",
+          why: "A type cycle: the owner's ports reference the entity back.",
+        },
+      ],
+    },
+    {
+      decision: "Every entity has one port, data, of its own kind; using it means working with the entity directly.",
+      why: "Which node touches which data is a dependency, so it gets the uses scope rule, deprecation warnings and the map for free, and a dome publishes an entity by exposing the port.",
+      rejected: [
+        { option: "The entity itself in uses", why: "A dome could not expose it as a port." },
+        { option: "A call port named data", why: "Nobody calls it; input and output would mean nothing." },
+        {
+          option: "Separate read and write ports",
+          why: "No tool can verify the split; who writes stays in what and why, and review holds the code to it.",
+        },
+        { option: "tbd.data", why: "An entity with empty fields already is the placeholder." },
+      ],
+    },
+    {
+      decision:
+        "A node names an entity in a shape only if the entity is in its uses scope, or a port it uses or inherits passes it (check's rule).",
+      why: "Data leaking across an undecided boundary is the same problem as an undecided dependency; a port is already the one way across a boundary.",
+      rejected: [
+        { option: "No visibility rule", why: "Any node could name another dome's internals." },
+        { option: "An export list of entities on domes", why: "A second way across a boundary." },
+        { option: "Visibility in tsc", why: "It needs the world tree, so errors would land on defineWorld." },
+      ],
+    },
+    {
+      decision:
+        "Fields and shapes stay prose, with entity references mixed in; variants of an entity are prose too ([Order, 'as placed']).",
+      why: "The format describes boundaries; the code holds the types.",
+      rejected: [
+        { option: "Typed fields", why: "A schema language the agent must keep in step with the code." },
+        { option: "Template strings interpolating an entity", why: "tsc accepts any value in a template." },
       ],
     },
   ],

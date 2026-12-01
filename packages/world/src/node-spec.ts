@@ -8,13 +8,22 @@
 /** Stable slug, unique within the world. Also the file name. */
 export type NodeId = string;
 
+/** Stable id of an entity, unique within the world across nodes and entities. */
+export type EntityId = string;
+
+/** An entity named inside a shape. */
+export interface EntityMention {
+  entity: EntityId;
+}
+
 /**
  * Prose description of data crossing a boundary, e.g.
- * "order id and requested quantity".
+ * "order id and requested quantity", optionally naming entities as one phrase:
+ * ["one or more", { entity: "…" }].
  * Deliberately not a type system: the implementing agent derives the
- * concrete shape, reading the callee's code where it already exists.
+ * concrete shape, reading the callee's and the entities' code where it already exists.
  */
-export type Shape = string;
+export type Shape = string | (string | EntityMention)[];
 
 // ─── Ports ───────────────────────────────────────────────────────────────
 
@@ -57,14 +66,26 @@ export interface EventPort extends PortBase {
   payload?: Shape;
 }
 
+/**
+ * An entity's one port, named "data": direct access to the entity's definition or its records.
+ * Never authored: every entity has exactly one, and its purpose is the entity's `what`.
+ * A dome may expose a direct entity child's data port (delegate: { to: entity id, port: "data" }).
+ * Using it means the node's code works with the entity directly; a shape naming the entity
+ * only means a value passes a port.
+ */
+export interface DataPort extends PortBase {
+  kind: "data";
+}
+
 /** Entry point others can depend on. */
-export type Port = CallPort | EventPort;
+export type Port = CallPort | EventPort | DataPort;
 
 // ─── Edges ───────────────────────────────────────────────────────────────
 // Always stored on the dependent node.
 
 /**
- * Depends on ports of another node: calls them, or listens to their events.
+ * Depends on ports of another node: calls them, listens to their events, or works with an entity's data
+ * (`to` an entity's id, `port: ["data"]`).
  * Scope: `to` must be a sibling (same parent) or a sibling of an ancestor.
  * Never a node inside another node's dome: that node must expose the port
  * via `delegate`. Top-level nodes (parent null, incl. externals) are thus
@@ -192,4 +213,29 @@ export interface NodeSpec {
    * the one that overrides it.
    */
   decisions?: Decision[];
+}
+
+// ─── Entity ──────────────────────────────────────────────────────────────
+
+/**
+ * A component that is data: a declaration of a data object, placed in the world tree
+ * like a node (a child of a dome or of the world). A leaf: no children, no edges, never
+ * external or abstract. Its one port is `data` (see DataPort), so it lists no ports.
+ * Fields are prose, like every shape: the code at `source` holds the concrete types.
+ */
+export interface EntitySpec {
+  id: EntityId;
+  name: string;
+  /** Containing node, or null for top level, as a node's. */
+  parent: NodeId | null;
+  /** What the data object is: what it records and stands for. Not blank. */
+  what: string;
+  /** Why it exists as its own entity. Not blank. */
+  why: string;
+  /** Where its definition lives in code, as a node's source; empty until there is some. */
+  source: string[];
+  /** Its fields in order, each a shape. Names are unique, not empty, not `__proto__`, not starting with `$`. */
+  fields: { name: string; shape: Shape }[];
+  /** As on a node: a note saying what to use instead. Not blank. */
+  deprecated?: string;
 }
