@@ -128,8 +128,8 @@ function codeOf(node: Node): string {
 }
 
 /** The functions a world file may call, imported from @nuhokai/world under their own name. */
-const WORLD_FUNCTIONS = new Set(["node", "defineWorld", "inherited", "tbd"]);
-const ALLOWED_CALLS = "node, .edges, defineWorld, tbd.call, tbd.event and inherited";
+const WORLD_FUNCTIONS = new Set(["node", "entity", "defineWorld", "inherited", "tbd"]);
+const ALLOWED_CALLS = "node, .edges, entity, .fields, defineWorld, tbd.call, tbd.event and inherited";
 
 /** Why a function in a world file has no parameters, and what to write instead. */
 const FUNCTION_PARAMETERS =
@@ -142,14 +142,29 @@ export type Val = undefined | null | boolean | number | string | readonly Val[] 
 export interface Rec {
   readonly [key: string]: Val;
 }
-type Ref = WorldFn | Draft | EdgesFn | Fn | NodeV | PortsNs | PortV | InheritedV | PlaceholderV | WorldV;
+type Ref =
+  | WorldFn
+  | Draft
+  | EdgesFn
+  | Fn
+  | NodeV
+  | PortsNs
+  | PortV
+  | InheritedV
+  | PlaceholderV
+  | WorldV
+  | EntityDraft
+  | FieldsFn
+  | EntityV
+  | EntityPortsNs
+  | DataPortV;
 
 /** Where a value was made: a file named from the cwd, and a 1-based line and column. */
 export interface At extends Position {
   readonly file: string;
 }
 
-/** node, defineWorld, inherited, tbd, tbd.call or tbd.event. */
+/** node, entity, defineWorld, inherited, tbd, tbd.call or tbd.event. */
 class WorldFn {
   constructor(readonly name: string) {}
 }
@@ -208,6 +223,39 @@ export class PlaceholderV {
     readonly kind: "call" | "event",
     readonly description: Val,
   ) {}
+}
+/** entity(def): step one of an entity. */
+class EntityDraft {
+  constructor(
+    readonly at: At,
+    readonly def: Rec,
+  ) {}
+}
+/** draft.fields, waiting for its argument. */
+class FieldsFn {
+  constructor(readonly draft: EntityDraft) {}
+}
+/** entity(def).fields(fields): an entity, by identity. */
+export class EntityV {
+  /** Its fields, once read (Reader.fieldsOf). */
+  read?: Promise<Rec | undefined>;
+  constructor(
+    readonly at: At,
+    readonly def: Rec,
+    /** The function returning the fields, read lazily (fieldsOf). */
+    readonly fields: Fn,
+  ) {}
+  get id(): string {
+    return typeof this.def.id === "string" ? this.def.id : String(this.def.id);
+  }
+}
+/** An entity's `ports` namespace. */
+class EntityPortsNs {
+  constructor(readonly entity: EntityV) {}
+}
+/** An entity's one port, `data`. */
+export class DataPortV {
+  constructor(readonly entity: EntityV) {}
 }
 /** defineWorld(def). */
 export class WorldV {
@@ -494,7 +542,7 @@ export class Reader {
     if (from === "@nuhokai/world") {
       throw this.fail(
         id,
-        `'${id.text}': import node, defineWorld, inherited and tbd from @nuhokai/world under their own name`,
+        `'${id.text}': import node, entity, defineWorld, inherited and tbd from @nuhokai/world under their own name`,
       );
     }
     if (from !== undefined && !from.startsWith(".")) {
@@ -570,6 +618,13 @@ export class Reader {
       return new WorldFn(`tbd.${name}`);
     }
     if (object instanceof Draft && name === "edges") return new EdgesFn(object);
+    if (object instanceof EntityDraft && name === "fields") return new FieldsFn(object);
+    if (object instanceof EntityV || object instanceof EntityPortsNs) {
+      const entity = object instanceof EntityV ? object : object.entity;
+      if (object instanceof EntityV && name === "ports") return new EntityPortsNs(object);
+      if (name === "data") return new DataPortV(entity);
+      throw this.fail(where, `an entity's one port is data, not .${name}: e.g. uses: () => [Order.data]`);
+    }
     if (object instanceof NodeV) return name === "ports" ? new PortsNs(object) : new PortV(object, name);
     if (object instanceof PortsNs) return new PortV(object.node, name);
     if (isRec(object)) return Object.hasOwn(object, name) ? object[name] : undefined;
@@ -613,12 +668,24 @@ export class Reader {
         return new NodeV(callee.draft.at, callee.draft.def, edges);
       });
     }
+    if (callee instanceof FieldsFn) {
+      return this.once(expr, () => {
+        const fields = args[0];
+        if (!(fields instanceof Fn)) {
+          throw this.fail(expr, '.fields() takes a function: .fields(() => ({})) or .fields(() => ({ id: "..." }))');
+        }
+        return new EntityV(callee.draft.at, callee.draft.def, fields);
+      });
+    }
     if (!(callee instanceof WorldFn)) throw notAllowed();
     const arg = args[0];
     switch (callee.name) {
       case "node":
         if (!isRec(arg)) throw this.fail(expr, "node() takes an object");
         return new Draft(this.at(expr), arg);
+      case "entity":
+        if (!isRec(arg)) throw this.fail(expr, "entity() takes an object");
+        return new EntityDraft(this.at(expr), arg);
       case "defineWorld":
         if (!isRec(arg)) throw this.fail(expr, "defineWorld() takes an object");
         return new WorldV(this.at(expr), arg);
@@ -672,6 +739,12 @@ export class Reader {
     return children;
   }
 
+  /** An entity's fields as authored, read once from its function: a record of shapes by name, else undefined. */
+  fieldsOf(entity: EntityV): Promise<Rec | undefined> {
+    entity.read ??= this.edgeValue(entity.fields).then((fields) => (isRec(fields) ? fields : undefined));
+    return entity.read;
+  }
+
   /** A node's port definitions: a leaf's as authored; a dome's copied from its children's, each with its delegate. */
   portsOf(node: NodeV): Promise<Readonly<Record<string, Rec>>> {
     node.ports ??= (async () => {
@@ -689,6 +762,14 @@ export class Reader {
       const children = this.childrenOf(node);
       const resolved: Record<string, Rec> = {};
       for (const [name, ref] of Object.entries(ports)) {
+        if (ref instanceof DataPortV) {
+          if (!children.includes(ref.entity)) {
+            throw fail(`\`${name}\` exposes the data port of an entity that is not one of this dome's direct children`);
+          }
+          const purpose = typeof ref.entity.def.what === "string" ? ref.entity.def.what : "";
+          withKey(resolved, name, { kind: "data", purpose, delegate: { to: ref.entity.id, port: "data" } });
+          continue;
+        }
         const child = ref instanceof PortV || ref instanceof InheritedV ? ref.node : undefined;
         if (!(child instanceof NodeV) || !children.includes(child)) {
           throw fail(`\`${name}\` exposes a port of a node that is not one of this dome's direct children`);
@@ -736,6 +817,11 @@ export class Reader {
   /** Every node read so far, in the order its .edges() call was first read. */
   nodes(): NodeV[] {
     return [...this.made.values()].filter((value): value is NodeV => value instanceof NodeV);
+  }
+
+  /** Every entity read so far, in the order its .fields() call was first read. */
+  entities(): EntityV[] {
+    return [...this.made.values()].filter((value): value is EntityV => value instanceof EntityV);
   }
 
   /** Each export of a world file, by name in code-unit order (as a module namespace lists them), with its value. */
@@ -830,7 +916,9 @@ function isValuePosition(identifier: Node): boolean {
 /** What a value is, for a load error that found it where a node belongs. */
 export function valueInWords(value: Val): string {
   if (value instanceof Draft) return "a draft: node(...) without .edges(...)";
-  if (value instanceof PortV || value instanceof InheritedV) return "a port";
+  if (value instanceof EntityDraft) return "an entity draft: entity(...) without .fields(...)";
+  if (value instanceof EntityV) return "an entity";
+  if (value instanceof PortV || value instanceof InheritedV || value instanceof DataPortV) return "a port";
   if (value instanceof NodeV) return "a node";
   if (value instanceof WorldV) return "the world";
   if (value instanceof PlaceholderV) return "a tbd placeholder";
@@ -841,6 +929,29 @@ export function valueInWords(value: Val): string {
 
 function isPrimitive(value: Val): value is string | number | boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+/**
+ * A shape as the node spec holds it (`Shape`), from `value` at `path`: a string stays a string; an entity, or a list
+ * of strings and entities, becomes a list of strings and `{ entity: id }`. Anything else is a LoadError naming its
+ * path, as `plain` words it.
+ */
+export function shape(reader: Reader, value: Val, where: At, path: string): unknown {
+  const part = (item: Val, at: At, itemPath: string): unknown => {
+    if (item instanceof EntityV) return { entity: item.id };
+    if (typeof item === "string") return item;
+    throw new LoadError(
+      at.file,
+      at,
+      `${itemPath} holds ${valueInWords(item)} where a shape belongs; write prose and entities there, e.g. [Order, "without id"]`,
+    );
+  };
+  if (typeof value === "string") return value;
+  if (value instanceof EntityV) return [{ entity: value.id }];
+  if (Array.isArray(value)) {
+    return value.map((item, index) => part(item, reader.itemAt(value, index) ?? where, `${path}[${index}]`));
+  }
+  return part(value, where, path);
 }
 
 /**

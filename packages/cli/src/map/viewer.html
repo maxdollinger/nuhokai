@@ -124,7 +124,7 @@ body{background:radial-gradient(ellipse at 50% 45%,var(--bg-a),var(--bg-b));colo
 <section id="wrap" aria-label="3D map of the world">
   <div id="crumbs" class="panel"></div>
   <div id="find" class="panel">
-    <input id="q" type="text" placeholder="Search" aria-label="Search nodes, ports and holes" role="combobox" aria-controls="hits" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+    <input id="q" type="text" placeholder="Search" aria-label="Search nodes, entities, ports and holes" role="combobox" aria-controls="hits" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false">
     <div id="here" hidden>None in this view — pick one to go there</div>
     <div id="hits" role="listbox" aria-label="Search results" hidden></div>
   </div>
@@ -171,9 +171,9 @@ const V=(x,y,z)=>new THREE.Vector3(x,y,z);const UPV=V(0,1,0);
 // palette: warm paper in the light theme, neutral graphite in the dark one; colour only where it means something.
 // used: what depends on a node (filled dots, lanes into it), dep: what it depends on (hollow rings, lanes out of it):
 // blue and red differ in shape on the ground and in brightness, so they stay apart without colour vision too
-const TH=DARK?{g:['#1f2328','#181b1f','#121417'],side:0x0c0d0f,rim:0x6b737c,ring:0xa4adb6,ringOp:0.12,tone:'#8c949c',tower:0x5e6a70,towerOp:0.8,edge:0xc3ccd0,edgeOp:0.4,floorOp:0.2,call:0xbcc4c7,callA:0.62,inner:0xe8eeec,label:'#e6ebe9',shadow:'rgba(0,0,0,.95)',used:0x9cc8ff,dep:0xd9572a,ext:0xE8932A,extA:0.55,event:0xA066FF,dotRing:0x8c949c,dotRingOp:0.22,swell:0xffffff,swk:0.75,
+const TH=DARK?{g:['#1f2328','#181b1f','#121417'],side:0x0c0d0f,rim:0x6b737c,ring:0xa4adb6,ringOp:0.12,tone:'#8c949c',tower:0x5e6a70,towerOp:0.8,edge:0xc3ccd0,edgeOp:0.4,floorOp:0.2,call:0xbcc4c7,callA:0.62,inner:0xe8eeec,label:'#e6ebe9',shadow:'rgba(0,0,0,.95)',used:0x9cc8ff,dep:0xd9572a,ext:0xE8932A,extA:0.55,event:0xA066FF,data:0x3fb6a8,dataA:0.7,slab:0x2f6f68,dotRing:0x8c949c,dotRingOp:0.22,swell:0xffffff,swk:0.75,
   focus:0xf2f5f4,ghost:0x9aa3a8,pit:0x050606,card:'rgba(24,27,31,.94)',cardLine:'rgba(195,204,208,.35)',sub:'#a3acb2',usedTxt:'#9cc8ff',depTxt:'#ff8a5c'}
-:{g:['#ece7de','#e4ded3','#d8d1c5'],side:0xa29b90,rim:0x8c877e,ring:0x6e6a63,ringOp:0.2,tone:'#837e76',tower:0xf2ede4,towerOp:0.95,edge:0x88837a,edgeOp:0.5,floorOp:0.35,call:0x33373b,callA:0.75,inner:0x2b2e31,label:'#26292c',shadow:'rgba(240,235,226,.95)',used:0x1d4f91,dep:0xc8501a,ext:0xa3560a,extA:0.7,event:0x5a2fc0,dotRing:0x88837a,dotRingOp:0.35,swell:0xfffdf7,swk:0.85,
+:{g:['#ece7de','#e4ded3','#d8d1c5'],side:0xa29b90,rim:0x8c877e,ring:0x6e6a63,ringOp:0.2,tone:'#837e76',tower:0xf2ede4,towerOp:0.95,edge:0x88837a,edgeOp:0.5,floorOp:0.35,call:0x33373b,callA:0.75,inner:0x2b2e31,label:'#26292c',shadow:'rgba(240,235,226,.95)',used:0x1d4f91,dep:0xc8501a,ext:0xa3560a,extA:0.7,event:0x5a2fc0,data:0x0f7a6e,dataA:0.75,slab:0xbfe3dc,dotRing:0x88837a,dotRingOp:0.35,swell:0xfffdf7,swk:0.85,
   focus:0x26292c,ghost:0x77726a,pit:0x6e6a63,card:'rgba(248,245,239,.96)',cardLine:'rgba(120,114,104,.55)',sub:'#5f5a52',usedTxt:'#1d4f91',depTxt:'#a8400f'};
 // a tower's width by complexity
 const RADC={complex:1.75,mid:1.5,simple:1.3};
@@ -184,6 +184,8 @@ const LEVELC=DARK?{simple:0x184F95,mid:0x3987E5,complex:0x9EC5F4}:{simple:0x86B6
 const EXTC=0xEFB860;
 // LV: the height of a level; SH: a level-0 tower's height; TAPER: a tower's foot as a share of its roof
 const LV=3.1,SH=1.8,TAPER=0.55;
+// SLAB: an entity's height: data lies flat below the towers working with it
+const SLAB=0.32;
 const REDUCED=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function rnd(i){const x=Math.sin(i*127.1)*43758.5453;return x-Math.floor(x);}
 // FNV-1a, 32 bits
@@ -206,7 +208,7 @@ function stored(){try{const all=JSON.parse(localStorage.getItem(STORE));return a
 function store(all){try{localStorage.setItem(STORE,JSON.stringify(all));}catch(e){}}
 const scopeKey=scope=>scope===null?MAP.world.id:MAP.nodes[scope].id;
 // a hole has no id: its description and users key it, so two holes with one description keep apart
-const keyOf=sp=>sp.node?sp.node.id:sp.kind==='hole'?'tbd:'+sp.item.name+':'+sp.item.users.join(','):sp.id;
+const keyOf=sp=>sp.node?sp.node.id:sp.ent?sp.ent.id:sp.kind==='hole'?'tbd:'+sp.item.name+':'+sp.item.users.join(','):sp.id;
 function remember(sp,pos){const all=stored(),k=scopeKey(S.scope);all[k]=Object.assign({},all[k],{[keyOf(sp)]:pos});store(all);}
 function short(s,n){return s.length>n?s.slice(0,n-1)+'…':s;}
 
@@ -256,14 +258,17 @@ const sc={scope:scope,view:view,T0:T,items:{},pick:[],lanes:[],air:[],pillars:[]
 const specs=view.items.map(item=>{const node=item.node===null?null:MAP.nodes[item.node];
 if(item.kind==='island'){const c=sc.cones.get(item.key),up=c.usedBy.all,dn=c.dependsOn.all,rT=RADC[item.complexity]*0.62,top=rT*0.9,foot=top*TAPER,rings=dotRings(top,up,dn);
   return{id:item.key,kind:'comp',item:item,node:node,seed:node.id,side:0,rT:rT,top:top,foot:foot,up:up,dn:dn,rings:rings,R:rings.outer+0.3};}
+// an entity: a flat slab on its level's ring, its users' dots round it
+if(item.kind==='entity'){const c=sc.cones.get(item.key),up=c.usedBy.all,top=0.85,rings=dotRings(top,up,0),ent=MAP.entities[item.entity];
+  return{id:item.key,kind:'data',item:item,node:null,ent:ent,seed:ent.id,side:0,top:top,up:up,dn:0,rings:rings,R:rings.outer+0.3};}
 if(item.kind==='external')return{id:item.key,kind:'ext',item:item,node:node,side:item.side};
 if(item.kind==='hole')return{id:item.key,kind:'hole',item:item,node:null,side:item.side};
-return{id:item.key,kind:'ghost',item:item,node:node,orange:item.kind==='entry',side:item.side};});
+return{id:item.key,kind:'ghost',item:item,node:node,ent:item.entity===undefined?null:MAP.entities[item.entity],orange:item.kind==='entry',side:item.side};});
 if(!specs.length)specs.push({id:'self',kind:'empty',side:0,R:2.4});
 const islands=view.items.filter(item=>item.kind==='island');const maxL=islands.length?Math.max(...islands.map(item=>item.level)):0;sc.maxL=maxL;
 // level height: LV up to 6 levels, then the stack keeps the height of 6
 const lv=sc.lv=maxL>6?LV*6/maxL:LV;
-specs.forEach(s=>{s.level=s.kind==='comp'?s.item.level:null;s.roof=s.kind==='comp'?SH+s.level*lv:0;});
+specs.forEach(s=>{s.level=s.kind==='comp'||s.kind==='data'?s.item.level:null;s.roof=s.kind==='comp'?SH+s.level*lv:s.kind==='data'?SLAB:0;});
 layout(scope,specs,view);
 makeBoard(layoutOf(scope));
 specs.forEach((sp,i)=>buildItem(sp,i));
@@ -279,7 +284,7 @@ function laneText(ln){return ln.kind==='implements'?'implements':ln.kind==='hole
 // to, positions saved before the level rings as their angle; saved items the scope no longer draws are dropped
 function layout(scope,specs,view){const L=layoutOf(scope);
 if(!L.ring){const all=stored(),kept=all[scopeKey(scope)]||{},drawn=new Set(specs.map(keyOf));const gone=Object.keys(kept).filter(k=>!drawn.has(k));if(gone.length){gone.forEach(k=>delete kept[k]);all[scopeKey(scope)]=kept;store(all);}
-  const by={};specs.forEach(s=>by[s.id]=s);const comps=specs.filter(s=>s.kind==='comp');
+  const by={};specs.forEach(s=>by[s.id]=s);const comps=specs.filter(s=>s.kind==='comp'||s.kind==='data');
   const fixed=savedAngles(Object.fromEntries(comps.filter(s=>kept[keyOf(s)]).map(s=>[s.id,kept[keyOf(s)]])));
   const m=mountainLayout(view,{foot:k=>by[k].R,seed:k=>hash(by[k].seed),fixed:fixed});
   comps.forEach(s=>{const p=m.positions.get(s.id);L[s.id]={ang:p.angle,r:p.r,x:p.x,z:p.z};});
@@ -321,14 +326,25 @@ if(sp.up||sp.dn)add(loopLine(Math.max(R.rUp,R.rDn),0.035,TH.dotRing,TH.dotRingOp
 it.sub=(c.abstract?'contract · ':'')+'level '+sp.level+(kids.length?' · '+kids.length+' inside':'');
 lab=plainTag(c.name);labY=h+0.35;
 S.labels[sp.id]=c.name+' · '+c.complexity+' · '+it.sub+'\nClick for details · drag along its ring · double-click to '+(c.dome?'look inside':'centre');}
+else if(sp.kind==='data'){const top=sp.top,h=sp.roof,e=sp.ent;
+it.top=top;it.foot=top;it.rAt=()=>top;it.chips={};
+// an entity: a flat slab, square, so it never reads as a tower
+const geo=new THREE.BoxGeometry(top*1.5,h,top*1.5).translate(0,h/2,0);
+add(new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color:TH.slab,transparent:true,opacity:0.9,depthWrite:false})));
+const em=add(new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:TH.data,transparent:true,opacity:0.8})));it.edge=em.material;it.edgeOp=0.8;
+const R=sp.rings,a0=rnd(hash(sp.seed))*Math.PI*2;
+for(let i=0;i<sp.up;i++){const a=a0+i/sp.up*Math.PI*2;const m=add(new THREE.Mesh(new THREE.CircleGeometry(0.15,14).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:TH.used,transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide})),false);m.position.set(Math.cos(a)*R.rUp,0.04,Math.sin(a)*R.rUp);}
+const n=(e.fields||[]).length;it.sub='entity · '+n+(n===1?' field':' fields');
+lab=plainTag(e.name);labY=h+0.35;
+S.labels[sp.id]=e.name+' · '+it.sub+'\nClick for details · drag along its ring';}
 else if(sp.kind==='ext'){const type=sp.node.externalType||'api';rimMark(it,add,TH.ext,false);
 lab=groundLabel(sp.item.name,cssColor(TH.ext),0.8);
 S.labels[sp.id]=sp.item.name+' · external '+type+' ('+(sp.side<0?'calls in':'used from here')+')'+(sp.item.ports.length?'\nused for '+sp.item.ports.join(', '):'')+'\nClick for details · double-click to go there';}
 else if(sp.kind==='ghost'){const col=sp.orange?TH.ext:TH.ghost;rimMark(it,add,col,!sp.orange);
 const ports=sp.item.ports.join(', '),n=sp.item.ports.length,count=n+(n===1?' port':' ports');
 // the label counts the ports, however few: a dome with many would otherwise grow an unreadable label; the tooltip lists them
-const where=sp.node?'outside this dome':'not in the world';lab=groundLabel(sp.item.name+' · '+(sp.orange?'enters via '+count:(ports?'used for '+count:where)),cssColor(col),0.8);
-S.labels[sp.id]=sp.orange?sp.item.name+' · reach this dome via '+ports+'\nDouble-click to go to '+S.view.name:sp.item.name+' · '+where+(ports?' · used for '+ports:'')+(sp.node?'\nClick for details · double-click to go there':'');}
+const where=sp.node||sp.ent?'outside this dome':'not in the world';lab=groundLabel(sp.item.name+' · '+(sp.orange?'enters via '+count:(ports?'used for '+count:where)),cssColor(col),0.8);
+S.labels[sp.id]=sp.orange?sp.item.name+' · reach this dome via '+ports+'\nDouble-click to go to '+S.view.name:sp.item.name+' · '+where+(ports?' · used for '+ports:'')+(sp.node||sp.ent?'\nClick for details':'')+(sp.node?' · double-click to go there':'');}
 else if(sp.kind==='hole'){
 // a tbd: a pit with a dashed rim just inside the edge, labelled with what the missing port has to do
 add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.8,0.8,0.04,40),new THREE.MeshBasicMaterial({color:TH.pit,transparent:true,opacity:0.55})),-0.9,0.02,0));
@@ -351,14 +367,14 @@ const hit=add(new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,0.3,24),new THRE
 
 // ---------- connections ----------
 function laneMat(col,a,dash,speed,ph){return new THREE.ShaderMaterial({uniforms:{uCol:{value:new THREE.Color(col)},uA:{value:a},uT:{value:0},uPh:{value:ph},uSp:{value:speed},uLen:{value:1},uG0:{value:0.45},uSoft:{value:REDUCED?0:1},uSw:{value:new THREE.Color(TH.swell)},uSwK:{value:TH.swk},uDash:{value:dash}},vertexShader:EVS,fragmentShader:EFS,transparent:true});}
-function laneColor(ln){return ln.io?TH.ext:TH.call;}
-function laneAlpha(ln){return ln.io?TH.extA:TH.callA;}
+function laneColor(ln){return ln.io?TH.ext:ln.kind==='data'?TH.data:TH.call;}
+function laneAlpha(ln){return ln.io?TH.extA:ln.kind==='data'?TH.dataA:TH.callA;}
 function makeLane(l){if(!S.items[l.from]||!S.items[l.to])return;
 const ln={key:String(S.lanes.length),from:l.from,to:l.to,kind:l.kind,ports:l.ports,inner:l.inner,dash:l.kind==='implements'||l.kind==='hole'};
 ln.io=ln.kind==='entry'||S.items[ln.from].kind==='ext'||S.items[ln.to].kind==='ext';
 ln.seg=150;ln.mat=laneMat(laneColor(ln),laneAlpha(ln),ln.dash?0.55:0,0.11,rnd(S.lanes.length*13+1));
 // the ports a lane carries, as a tag at its middle
-const text=ln.kind==='uses'||ln.kind==='entry'?laneText(ln):'';if(text){const tag=labelSprite(short(text,40),null);tag.center.set(0.5,0.5);tag.scale.multiplyScalar(0.85);tag.visible=false;world.add(tag);ln.tag=tag;}
+const text=ln.kind==='uses'||ln.kind==='data'||ln.kind==='entry'?laneText(ln):'';if(text){const tag=labelSprite(short(text,40),null);tag.center.set(0.5,0.5);tag.scale.multiplyScalar(0.85);tag.visible=false;world.add(tag);ln.tag=tag;}
 S.labels['route:'+ln.key]=itemName(ln.from)+' → '+itemName(ln.to)+':  '+laneText(ln);S.lanes.push(ln);}
 // an event: a dashed violet line from the listener up to the publisher's roof, its swell drifting from publisher to
 // listener; the event's name at its middle when either end is focused
@@ -369,7 +385,7 @@ S.labels['air:'+r.idx]=ev+' · event\n'+itemName(a.from)+' → '+itemName(a.to);
 // a publisher carries a violet chip on its roof, where its events leave
 const P=S.items[a.from];if(P.kind==='comp'&&!P.chip){const m=new THREE.MeshStandardMaterial({color:TH.event,emissive:TH.event,emissiveIntensity:0.8,transparent:true});P.chip=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.12,0.2),m);P.chip.position.y=P.roof-0.05;P.g.add(P.chip);P.mats.push(m);P.baseOp.push(1);}}
 // where a lane lands: the spot of the port it calls on an island's roof (the middle when nothing is inside), an outer item's mark
-function landAt(it,port){if(it.kind!=='comp')return V(it.base.x,0.12,it.base.z);const c=it.chips[port]||Object.values(it.chips)[0]||{x:0,z:0};return V(it.base.x+c.x,it.roof+0.02,it.base.z+c.z);}
+function landAt(it,port){if(it.kind==='data')return V(it.base.x,it.roof+0.02,it.base.z);if(it.kind!=='comp')return V(it.base.x,0.12,it.base.z);const c=it.chips[port]||Object.values(it.chips)[0]||{x:0,z:0};return V(it.base.x+c.x,it.roof+0.02,it.base.z+c.z);}
 // where a lane leaves an island: its wall, facing where it lands, at the height it lands at (at most just under the roof)
 function wallAt(it,b){const y=Math.max(0.15,Math.min(it.roof-0.3,b.y)),a=Math.atan2(b.z-it.base.z,b.x-it.base.x),r=it.rAt(y);return V(it.base.x+Math.cos(a)*r,y,it.base.z+Math.sin(a)*r);}
 function leaveAt(it,b){return it.kind==='comp'?wallAt(it,b):V(it.base.x,0.12,it.base.z);}
@@ -438,7 +454,7 @@ world.add(loopLine(D-0.05,0.02,TH.rim,0.45));
 // ---------- editing (layout only) ----------
 // an island moves only round its own level's ring, never onto another island there (RING_GAP apart, as the layout
 // keeps them); an outer item round the edge
-function ringOthers(it,skip){const L=layoutOf(S.scope);return Object.values(S.items).filter(o=>o!==it&&!skip.has(o.id)&&o.kind==='comp'&&o.sp.level===it.sp.level).map(o=>({angle:L[o.id].ang,foot:L.foot[o.id]}));}
+function ringOthers(it,skip){const L=layoutOf(S.scope);return Object.values(S.items).filter(o=>o!==it&&!skip.has(o.id)&&(o.kind==='comp'||o.kind==='data')&&o.sp.level===it.sp.level).map(o=>({angle:L[o.id].ang,foot:L.foot[o.id]}));}
 // put an item at angle a round the board's middle, remembered; null for an island means it stays where it is
 function setAngle(it,a){if(a===null)return;const L=layoutOf(S.scope),ring=L.ring,r=it.side!==0?ring.r:L[it.id].r,x=ring.cx+Math.cos(a)*r,z=ring.cz+Math.sin(a)*r;
 L[it.id]=it.side!==0?{ang:a,x:x,z:z}:{ang:a,r:r,x:x,z:z};remember(it.sp,{ang:a});if(it.side!==0)it.g.rotation.y=-a;it.g.position.x=x;it.g.position.z=z;it.base.x=x;it.base.z=z;}
@@ -470,17 +486,19 @@ section('Towers',[
   [[],'Width','Complexity: the more complex, the wider. Click a tower for the breakdown.'],
   [[['sq',cssColor(TH.inner)]],'Blocks under the roof','The nodes inside a dome. Double-click the tower to look inside.'],
   [[['ring',cssColor(TH.event)]],'Contract','A dashed rim round a see-through tower: a contract other nodes implement.'],
+  [[['sq',cssColor(TH.data)]],'Slab','An entity: data, lying flat below the towers that work with it. Its dots: the nodes that use it.'],
 ]);
 section('Lines',[
   [[['line',cssColor(TH.call)]],'Call','A node uses another\'s ports: from the block that calls, down inside its tower, out at the height it lands at and onto the roof of the one it calls. A faint swell drifts toward where it lands.'],
   [[['line',cssColor(TH.ext)]],'Entry, external','A call into this dome through its own ports, or to or from an external.'],
   [[['dash',cssColor(TH.event)]],'Event','Dashed violet, from the node that publishes it to the one that listens.'],
+  [[['line',cssColor(TH.data)]],'Data','A node works with an entity directly: it uses the entity\'s data port, or a dome port exposing it.'],
   [[['dash',cssColor(TH.call)]],'Long dashes','Leads to the contract a node implements, or to a tbd hole.'],
   [[['line',cssColor(TH.dep)],['line',cssColor(TH.used)]],'Focused','With a tower hovered or selected: red lines are what it depends on, blue what depends on it. Their tags name the ports. With Cones on, the whole chain both ways, fading with distance.'],
 ]);
 section('At the edge',[
   [[['arc',cssColor(TH.ext)]],'External','A system outside the world (an api, a db, …).'],
-  [[['arc',cssColor(TH.ghost)]],'Outside node','Dashed: a node in another dome that nodes here use: used for N ports.'],
+  [[['arc',cssColor(TH.ghost)]],'Outside node','Dashed: a node or entity in another dome that nodes here use: used for N ports.'],
   [[['arc',cssColor(TH.ext)]],'Entry','The open dome\'s own ports, where calls come in: enters via N ports.'],
   [[['ring',cssColor(TH.ghost),cssColor(TH.pit)]],'tbd hole','A pit: a port a node needs that is not designed yet.'],
   [[],'Group','An outline round towers that belong together.'],
@@ -490,11 +508,11 @@ section('Using the map',[
   ...(TOUCH?[]:[[[],'Click','A tower: its details on the right.']]),
   [[],'Double-click','A dome: look inside. Any other node: go to it in its own dome.'],
   [[],'Drag','A tower: round its level\'s ring. A group outline: turn the group. An item at the edge: along the edge. This browser remembers the layout.'],
-  ...(TOUCH?[]:[[[],['/','Ctrl','K'],'Search nodes, ports and tbd holes.'],[[],['Esc'],'Clear the search, then the selection, then go up a dome.'],[[],['⌫'],'Go up a dome.'],[[],['?'],'This help.']]),
+  ...(TOUCH?[]:[[[],['/','Ctrl','K'],'Search nodes, entities, ports and tbd holes.'],[[],['Esc'],'Clear the search, then the selection, then go up a dome.'],[[],['⌫'],'Go up a dome.'],[[],['?'],'This help.']]),
   [[],'Buttons','Reset view, reset the layout, Cones: focus whole chains or only direct neighbours.'],
 ]);}
 helpBody();
-function selectable(id){const it=S.items[id];return !!(it&&it.node);}
+function selectable(id){const it=S.items[id];return !!(it&&(it.node||it.sp.ent));}
 // a source path on one line, cut at the front so its file name stays, the whole path on hover and a copy button
 const COPY_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
 const DONE_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
@@ -509,10 +527,10 @@ function sourceRow(path,ul){const li=make('li','d-src',null,ul);const p=make('sp
   // a failed copy shows on the button and selects the whole path, so Ctrl/⌘C still copies it
   b.onclick=async()=>{if(await copyText(path)){show(DONE_ICON,'done','Copied',1200);say('Copied '+path);return;}
     getSelection().selectAllChildren(p);show(FAIL_ICON,'fail','Could not copy: the path is selected, press '+(APPLE?'⌘C':'Ctrl C'),4000);say('Could not copy '+path+'; it is selected');};}
-function renderDetails(){const d=document.getElementById('details');const id=sel;const it=id&&S.items[id];if(!it||!it.node){d.hidden=true;d.innerHTML='';return;}
+function renderDetails(){const d=document.getElementById('details');const id=sel;const it=id&&S.items[id];if(!it||!(it.node||it.sp.ent)){d.hidden=true;d.innerHTML='';return;}
 d.innerHTML='';d.hidden=false;
 const mk=(tag,cls,txt,parent)=>make(tag,cls,txt,parent||d);
-const info=detailsOf(MAP,it.sp.item.node);
+const info=it.sp.ent?entityDetailsOf(MAP,it.sp.item.entity):detailsOf(MAP,it.sp.item.node);
 const head=mk('div','d-head');const t=mk('div','d-title',null,head);const close=mk('button','d-close','×',head);close.setAttribute('aria-label','Close details');close.onclick=()=>select(null);
 mk('div','d-name',info.name,t);if(info.kind)mk('div','d-sub',info.kind,t);
 if(info.complexity){const chip=mk('span','d-chip');const sw=mk('i',null,null,chip);sw.style.background=swatch(info.complexity.level);mk('span',null,info.complexity.level+(info.complexity.parts?' · '+info.complexity.parts:''),chip);}
@@ -601,7 +619,7 @@ function onQuery(){HITS=search(MAP,q.value);cur=0;renderHits();applyState();
 const n=HITS.length;if(searching())say(n?(n>SHOWN?SHOWN+' of '+n:n)+(n===1?' result':' results')+(here.hidden?'':', none in this view'):'No matches',true);else say('');}
 // a hit's home scope below the world, as its row shows it and a screen reader names it
 function where(h){const p=h.path.slice(1).map(c=>c.name);return p.length?p.join(' › '):'top';}
-function rowName(h){const w=h.path.length>1?'in '+where(h):'at the top';return h.kind==='port'?h.port+', port of '+MAP.nodes[h.node].name+', '+w:h.kind==='node'?h.label+', node, '+w:h.label+', '+w;}
+function rowName(h){const w=h.path.length>1?'in '+where(h):'at the top';return h.kind==='port'?h.port+', port of '+MAP.nodes[h.node].name+', '+w:h.kind==='node'?h.label+', node, '+w:h.kind==='entity'?h.label+', entity, '+w:h.label+', '+w;}
 // the one active row: arrows and the mouse move it, Enter takes it
 function setCur(i,scroll){const old=document.getElementById('hit'+cur);if(old)old.setAttribute('aria-selected','false');cur=i;const row=document.getElementById('hit'+i);if(!row)return;row.setAttribute('aria-selected','true');q.setAttribute('aria-activedescendant',row.id);if(scroll)row.scrollIntoView({block:'nearest'});}
 function renderHits(){hitList.innerHTML='';const on=searching();hitList.hidden=!on;q.setAttribute('aria-expanded',String(on));q.removeAttribute('aria-activedescendant');if(!on)return;

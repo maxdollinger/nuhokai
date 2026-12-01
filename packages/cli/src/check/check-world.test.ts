@@ -194,7 +194,7 @@ test("CheckWorld R6: a load error beside an unrelated tsc error in its file stay
   const index = join(notAList, "nuhokai/index.ts");
   writeFileSync(index, readFileSync(index, "utf8").replace("children: [Example]", "children: Example"));
   expect((await check(notAList)).out).toEqual([
-    "error: <root>/nuhokai/index.ts:10: the world's children is not a list of nodes: children: [A, B]",
+    "error: <root>/nuhokai/index.ts:10: the world's children is not a list of nodes and entities: children: [A, B]",
     "failed: 1 error, 0 warnings",
   ]);
 });

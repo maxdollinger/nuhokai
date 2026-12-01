@@ -19,6 +19,10 @@ export const Viewer = node({
   requirements: [
     { id: "R1", text: "Top level: top-level nodes as islands. A dome: its direct children as islands." },
     {
+      id: "R19",
+      text: "Entities: a scope's entities are flat slabs on the level rings, below the nodes working with them (a data lane counts as a call for levels), with a dot per node using them; an entity outside the scope is at the outer edge, one inside an island is that island. A use of an entity's data port, or of a dome port exposing one, is a data lane in its own colour; a dome's data port enters at its entity. A slab's panel shows its what, why, fields, the nodes using it (directly or via a dome port) and the ports passing it; a node's panel names the entities each port passes. Search finds entities after nodes.",
+    },
+    {
       id: "R2",
       text: "Double-click opens a dome; breadcrumbs lead back. The top level, first breadcrumb and page title carry the world's name, else World.",
     },
@@ -82,6 +86,10 @@ export const Viewer = node({
     },
   ],
   testCases: [
+    {
+      text: "scene.js under bun, example world: inside Shop, Order and OrderLine are level-0 slabs with data lanes from Orders and the entry for orders; Order's panel lists its fields, Orders as user and the ports passing it; a node using a dome's data port draws a data lane to the dome and counts as the entity's user; search ranks entities after nodes.",
+      demonstrates: ["R19"],
+    },
     {
       text: "scene.js under bun, example world: on top, the Postgres lane starts at Stock inside Shop, AuditLog's implements lanes at nodes inside Shop.",
       demonstrates: ["R3"],

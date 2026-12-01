@@ -6,6 +6,7 @@ import { loadWorld } from "../load/load-world.ts";
 import {
   conesOf,
   detailsOf,
+  entityDetailsOf,
   freeAngle,
   landingOf,
   lightsFor,
@@ -33,8 +34,12 @@ function exampleWorld(): string {
 }
 
 const loaded = await loadWorld(exampleWorld());
-/** The example world as the map's data block holds it: each node as its NodeSpec. */
-const world: MapWorld = { ...loaded, nodes: loaded.nodes.map((node) => node.spec) };
+/** The example world as the map's data block holds it: each node as its NodeSpec, each entity as its EntitySpec. */
+const world: MapWorld = {
+  ...loaded,
+  nodes: loaded.nodes.map((node) => node.spec),
+  entities: loaded.entities.map((entity) => entity.spec),
+};
 const scene = mapScene(world);
 const indexOf = (name: string) => world.nodes.findIndex((node) => node.name === name);
 
@@ -91,19 +96,27 @@ test("a world without a name, or with a blank one, still calls its top level Wor
   }
 });
 
-test("inside Shop: the same lane and hole start at Stock, entries lead to their delegate", () => {
+test("inside Shop: the same lane and hole start at Stock, entries lead to their delegate, entities lie below", () => {
   const view = scopeView(scene, indexOf("Shop"));
   const shop = named(view);
 
   expect(view.path.map((crumb) => crumb.name)).toEqual(["Shop", "Shop"]);
   expect(view.items.filter((item) => item.kind === "island").map((item) => item.name)).toEqual(["Orders", "Stock"]);
   expect(shop.lanes).toEqual([
+    ["data", "Orders", "Order", ["data"]],
+    ["data", "Orders", "OrderLine", ["data"]],
     ["uses", "Orders", "Stock", ["reserve"]],
     ["implements", "Orders", "AuditLog", []],
     ["uses", "Stock", "Postgres", ["query"]],
     ["hole", "Orders", HOLE, []],
     ["hole", "Stock", HOLE, []],
     ["entry", "Shop ports", "Orders", ["placeOrder", "orderHistory"]],
+    ["entry", "Shop ports", "Order", ["orders"]],
+  ]);
+  // Shop's entities: slabs on level 0, below Orders, which works with them.
+  expect(view.items.filter((item) => item.kind === "entity").map((item) => [item.name, item.level])).toEqual([
+    ["Order", 0],
+    ["OrderLine", 0],
   ]);
   // Stock listens to Orders.cancelled: an air route from the publisher.
   expect(shop.air).toEqual([["Orders", "Stock", ["cancelled"]]]);
@@ -186,7 +199,8 @@ test("the click panel shows Orders' own NodeSpec fields only", () => {
 
   expect(details).toEqual({
     name: "Orders",
-    complexity: { level: "simple", parts: "3 ports · 1 used port · 1 tbd hole · 1 requirement" },
+    // Its data ports count: Order and OrderLine are siblings, outside it.
+    complexity: { level: "simple", parts: "3 ports · 3 used ports · 1 tbd hole · 1 requirement" },
     deprecated: null,
     kind: null,
     what: orders.what,
@@ -196,8 +210,8 @@ test("the click panel shows Orders' own NodeSpec fields only", () => {
         kind: "ports",
         label: "Ports",
         rows: [
-          { name: "place", meta: "call · Place an order" },
-          { name: "cancelled", meta: "event · An order was cancelled" },
+          { name: "place", meta: "call · Place an order · passes OrderLine, Order" },
+          { name: "cancelled", meta: "event · An order was cancelled · passes Order" },
         ],
       },
       { kind: "requirements", label: "Requirements", rows: [] },
@@ -207,6 +221,82 @@ test("the click panel shows Orders' own NodeSpec fields only", () => {
   expect(detailsOf(scene, indexOf("Postgres"))).toMatchObject({ kind: "external db", complexity: null });
   expect(detailsOf(scene, indexOf("AuditLog")).sections[1]?.rows).toEqual([
     { name: "R1", meta: "Every change is listed with author and time." },
+  ]);
+});
+
+test("an entity's panel: its fields, the nodes using its data port and the ports passing it", () => {
+  const order = scene.entities.findIndex((entity) => entity.name === "Order");
+  const spec = scene.entities[order];
+  if (!spec) throw new Error("no Order");
+  expect(entityDetailsOf(scene, order)).toEqual({
+    name: "Order",
+    complexity: null,
+    deprecated: null,
+    kind: "entity",
+    what: spec.what,
+    why: spec.why,
+    sections: [
+      {
+        kind: "fields",
+        label: "Fields",
+        rows: [
+          { name: "id", meta: "stable, assigned at placement" },
+          { name: "buyer", meta: "Buyer" },
+          { name: "lines", meta: "one or more OrderLine" },
+          { name: "state", meta: "placed, cancelled or delivered" },
+        ],
+      },
+      { kind: "users", label: "Used by", rows: [{ name: "Orders", meta: "uses its data port" }] },
+      {
+        kind: "passers",
+        label: "Passed by",
+        rows: [
+          { name: "Orders › place", meta: "call · Place an order" },
+          { name: "Orders › cancelled", meta: "event · An order was cancelled" },
+        ],
+      },
+      { kind: "source", label: "Source", rows: [] },
+    ],
+  });
+});
+
+test("entities: a node using a dome's data port draws a data lane to the dome, and counts in the entity's users", () => {
+  const leaf = (id: string, name: string, extra: object = {}) => ({
+    schema: "nuhokai/node@1" as const,
+    ...{ id, name, parent: null, external: false, abstract: false, what: name, why: name, source: [] },
+    ...extra,
+  });
+  const data: MapWorld = {
+    id: "w",
+    nodes: [
+      leaf("d", "Data", { ports: [{ name: "rows", kind: "data", purpose: "r", delegate: { to: "e", port: "data" } }] }),
+      leaf("r", "Report", { edges: [{ kind: "uses", to: "d", port: ["rows"] }] }),
+      leaf("x", "Raw", { edges: [{ kind: "uses", to: "e", port: ["data"] }] }),
+    ],
+    entities: [{ id: "e", name: "Row", parent: "d", what: "a row", why: "w", source: [], fields: [] }],
+    placeholders: [],
+  };
+  const top = scopeView(mapScene(data), null);
+  expect(top.lanes.map((lane) => [lane.kind, lane.from, lane.to, lane.ports])).toEqual([
+    ["data", "node:1", "node:0", ["rows"]],
+    // An entity inside a dome is drawn as that dome here.
+    ["data", "node:2", "node:0", ["Row.data"]],
+  ]);
+  const inside = scopeView(mapScene(data), 0);
+  expect(inside.items.filter((item) => item.kind === "entity")).toEqual([
+    { key: "entity:0", kind: "entity", node: null, entity: 0, name: "Row", side: 0, level: 0 },
+  ]);
+  // The dome's data port enters at its entity.
+  expect(inside.lanes.map((lane) => [lane.kind, lane.from, lane.to, lane.ports])).toEqual([
+    ["entry", "entry", "entity:0", ["rows"]],
+  ]);
+  expect(entityDetailsOf(mapScene(data), 0).sections[1]?.rows).toEqual([
+    { name: "Report", meta: "via Data.rows" },
+    { name: "Raw", meta: "uses its data port" },
+  ]);
+  expect(search(mapScene(data), "row")).toMatchObject([
+    { kind: "entity", key: "entity:0", scope: 0 },
+    { kind: "port" },
   ]);
 });
 
@@ -376,30 +466,47 @@ const leaf = (id: string, parent: string | null = null) => ({
 const labels = (query: string) => search(scene, query).map((hit) => hit.label);
 const key = (name: string) => `node:${indexOf(name)}`;
 
-test("search ranks exact, prefix, word starts, substring, subsequence; ties: nodes, holes, ports, world order", () => {
+test("search ranks exact, prefix, word starts, substring, subsequence; ties: nodes, entities, holes, ports, world order", () => {
   const or = search(scene, "or");
   expect(or.map((hit) => hit.label)).toEqual([
     "Orders",
+    "Order",
+    "OrderLine",
     "Shop › orderHistory",
+    "Shop › orders",
     HOLE_LABEL,
     "Shop › placeOrder",
     "AuditLog › history",
   ]);
-  expect(or.map((hit) => hit.tier)).toEqual([2, 2, 3, 3, 4]);
+  expect(or.map((hit) => hit.tier)).toEqual([2, 2, 2, 2, 2, 3, 3, 4]);
   expect(or.map((hit) => hit.positions)).toEqual([
     [0, 1],
+    [0, 1],
+    [0, 1],
+    [7, 8],
     [7, 8],
     [47, 48],
     [12, 13],
     [15, 16],
   ]);
 
-  // All subsequences: spans 4, 4, 4 and 6, so tightness beats Postgres being the first node.
+  // All subsequences: spans 4 but Postgres's 6, so tightness beats Postgres being the first node.
   const ore = search(scene, "ore");
-  expect(ore.map((hit) => hit.label)).toEqual(["Orders", "Shop › placeOrder", "Shop › orderHistory", "Postgres"]);
+  expect(ore.map((hit) => hit.label)).toEqual([
+    "Orders",
+    "Order",
+    "OrderLine",
+    "Shop › placeOrder",
+    "Shop › orderHistory",
+    "Shop › orders",
+    "Postgres",
+  ]);
   expect(ore.map((hit) => hit.positions)).toEqual([
     [0, 1, 3],
+    [0, 1, 3],
+    [0, 1, 3],
     [12, 13, 15],
+    [7, 8, 10],
     [7, 8, 10],
     [1, 5, 6],
   ]);
@@ -554,15 +661,16 @@ test("a query lights what stands for each hit in the open scope", () => {
   // The open dome is not drawn in itself: it and its ports light the entry.
   expect(lights(shop, "shop")).toEqual(["entry"]);
   expect(lights(shop, "placeorder")).toEqual(["entry"]);
-  expect(lights(shop, "or")).toEqual([key("Orders"), "entry", "tbd:0", key("AuditLog")]);
+  // Shop's own entities are drawn in it, so they light themselves.
+  expect(lights(shop, "or")).toEqual([key("Orders"), "entity:0", "entity:1", "entry", "tbd:0", key("AuditLog")]);
 });
 
 test("a lit dome counts the hits inside it; an item lit for itself or its own ports counts none", () => {
   const top = scopeView(scene, null);
   const shop = scopeView(scene, indexOf("Shop"));
-  // `or`: Orders inside Shop; Shop › orderHistory and placeOrder are Shop's own.
+  // `or`: Orders, Order and OrderLine inside Shop; Shop › orderHistory, orders and placeOrder are Shop's own.
   expect(lightsFor(scene, top, search(scene, "or"))).toEqual([
-    { key: key("Shop"), inside: 1 },
+    { key: key("Shop"), inside: 3 },
     { key: "tbd:0", inside: 0 },
     { key: key("AuditLog"), inside: 0 },
   ]);
@@ -652,7 +760,7 @@ test("a double-click lands on the node an item stands for, centred in its own do
     path: top,
     key: key("Shop"),
     node: shop,
-    ports: ["placeOrder", "orderHistory"],
+    ports: ["placeOrder", "orderHistory", "orders"],
   });
   expect(land(key("Stock"))).toMatchObject({ scope: shop, key: key("Stock"), ports: [] });
   expect(land("tbd:0")).toBeNull();

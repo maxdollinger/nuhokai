@@ -84,11 +84,23 @@ export const LoadWorld = node({
     },
     {
       id: "R14",
-      text: "Each node's uses targets and implements contracts as positions in nodes, in its edges' order (uses edges first, so uses[i] is edges[i]'s target), read by reference as R10 reads parents, so a duplicate id never points elsewhere; a target the walk never reaches (an orphan) is null.",
+      text: "Each node's uses targets and implements contracts as positions, in its edges' order (uses edges first, so uses[i] is edges[i]'s target; a uses target is { node } or { entity }, R18), read by reference as R10 reads parents, so a duplicate id never points elsewhere; a target the walk never reaches (an orphan) is null.",
     },
     {
       id: "R15",
       text: "Where each spec item was written, when the node's file holds its node() call: the line of its what and why, of each port, requirement, test case and decision, and of each uses edge's first item; a spread-in item at its `...spread`. Review cites them.",
+    },
+    {
+      id: "R16",
+      text: "Entities: entity(…).fields(…) is read as an entity, listed in any children like a node (listings and orphans carry kind: node or entity); its EntitySpec has its static fields as data, its parent as a node's, and its fields read once from the function, never called, each as a shape. LoadedWorld.entities in walk order, each with its parent position, path (its parent's path and its name), file, line and where its what, why, fields and source were written; LoadedNode.entities and LoadedWorld.topEntities as positions; LoadedNode.children stays nodes only.",
+    },
+    {
+      id: "R17",
+      text: "Shapes: a port's input, output, payload and each error, and each entity field, read as the node spec's Shape: a string stays one; an entity, or a list of strings and entities, becomes a list of strings and { entity: id }. Anything else in a shape is a load error at it, naming its path and what it is.",
+    },
+    {
+      id: "R18",
+      text: "Data ports: Order.data and Order.ports.data are an entity's one port; in uses, a uses edge to the entity with port [data], its target in LoadedNode.uses as { entity: position }, a node's as { node: position }; as a dome port, a data port delegating to { to: entity id, port: data } with the entity's what as its purpose, a load error unless the entity is a direct child. Any other property of an entity is a load error at it.",
     },
     { id: "C1", kind: "constraint", text: "No global rules (ids, orphans, scope, names): check's." },
     {
@@ -98,6 +110,14 @@ export const LoadWorld = node({
     },
   ],
   testCases: [
+    {
+      text: "The example world: Order and OrderLine under Shop, Buyer at the top level, in walk order with paths and fields as shapes; Orders' uses of their data ports as { entity } targets; Shop.orders a data port delegating to Order.",
+      demonstrates: ["R16", "R17", "R18"],
+    },
+    {
+      text: "An entity draft in children, .fields without a function or returning no object, a node or a port in a shape, an entity's port other than data, and a dome exposing a non-child's data port are each a load error at its line.",
+      demonstrates: ["R16", "R17", "R18"],
+    },
     {
       text: "Orders uses Stock.reserve and implements Store; Stock is listed, Store an orphan → Orders' uses [Stock's position], contracts [null]; a second node with Stock's id leaves the target Stock's own position.",
       demonstrates: ["R14"],

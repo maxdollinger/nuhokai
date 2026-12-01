@@ -65,6 +65,7 @@ function oneNode(what: string): LoadedWorld {
         },
         parent: null,
         children: [],
+        entities: [],
         uses: [],
         contracts: [],
         path: "A",
@@ -72,6 +73,8 @@ function oneNode(what: string): LoadedWorld {
       },
     ],
     top: [0],
+    entities: [],
+    topEntities: [],
     placeholders: [],
     file: "nuhokai/index.ts",
     definedIn: "nuhokai/index.ts",
@@ -93,8 +96,15 @@ test("the example world's data block parses back unchanged, and a second write g
   const html = readFileSync(join(root, "nuhokai/.generated/map.html"), "utf8");
   expect(files(root)).toEqual([...before, "nuhokai/.generated/map.html"].sort());
   // Only what the map draws: each node's NodeSpec, never its place, file or path, nor listings or orphans.
-  const { id, name, source, nodes, placeholders } = world;
-  const drawn = { id, name, source, nodes: nodes.map((node) => node.spec), placeholders };
+  const { id, name, source, nodes, entities, placeholders } = world;
+  const drawn = {
+    id,
+    name,
+    source,
+    nodes: nodes.map((node) => node.spec),
+    entities: entities.map((entity) => entity.spec),
+    placeholders,
+  };
   expect(JSON.parse(html.match(DATA_BLOCK)?.[1] ?? "")).toEqual(JSON.parse(JSON.stringify(drawn)));
 
   writeMap(root, world);

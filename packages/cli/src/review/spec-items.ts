@@ -1,6 +1,6 @@
 /** The items of a node's spec a review cites, each by a stable reference. Pure. */
 import type { Decision, Port, Requirement, TestCase } from "@nuhokai/world/node-spec";
-import type { LoadedNode, LoadedWorld } from "../load/load-world.ts";
+import type { LoadedEntity, LoadedNode, LoadedWorld } from "../load/load-world.ts";
 import { deprecationsOfUse } from "../shared/deprecation.ts";
 import { oneLine } from "../shared/failure.ts";
 
@@ -32,8 +32,10 @@ export interface Target {
   readonly name: string;
   /** The ports used there. */
   readonly ports: readonly string[];
-  /** The target, undefined when the world never reaches it (an orphan, R6). */
+  /** The target node, undefined when the world never reaches it (an orphan, R6) or it is an entity. */
   readonly node?: LoadedNode;
+  /** The target entity, when the edge uses an entity's data port. */
+  readonly entity?: LoadedEntity;
   /**
    * The deprecations its use meets (R7): the target's own or its dome's, or a node a used port leads to; each by the
    * path of the node carrying the note. Absent when it meets none.
@@ -76,24 +78,28 @@ export function targets(world: LoadedWorld, position: number): Target[] {
   // Uses edges come first in the spec's edges, so the i-th target is the i-th edge's.
   const edges = listOf<{ to?: unknown; port?: unknown }>(node.spec.edges);
   const found = node.uses.map((to, at): Target => {
-    const target = to === null ? undefined : world.nodes[to];
+    const target = to !== null && "node" in to ? world.nodes[to.node] : undefined;
+    const entity = to !== null && "entity" in to ? world.entities[to.entity] : undefined;
     const id = textOf(edges[at]?.to);
-    const name = target?.spec.name ?? world.orphans.find((orphan) => orphan.id === id)?.name ?? id;
+    const name = (target ?? entity)?.spec.name ?? world.orphans.find((orphan) => orphan.id === id)?.name ?? id;
     const ports = listOf<string>(edges[at]?.port);
-    const deprecated = target ? deprecationsOfUse(world, target, ports) : [];
+    const used = target ?? entity;
+    const deprecated = used ? deprecationsOfUse(world, used, ports) : [];
     return {
       name,
       ports,
       ...(target ? { node: target } : {}),
+      ...(entity ? { entity } : {}),
       ...(deprecated.length > 0 ? { deprecated: deprecated.map(({ by, note }) => ({ by: by.path, note })) } : {}),
     };
   });
   // A name two targets share would cite either: those go by their path.
-  return found.map((target) =>
-    target.node && found.filter((other) => other.name === target.name).length > 1
-      ? { ...target, name: target.node.path }
-      : target,
-  );
+  return found.map((target) => {
+    const known = target.node ?? target.entity;
+    return known && found.filter((other) => other.name === target.name).length > 1
+      ? { ...target, name: known.path }
+      : target;
+  });
 }
 
 /**

@@ -9,14 +9,15 @@ import type { MapWorld } from "./scene.js";
 /** The viewer's slots, each held exactly once: a comment in a script, the data block's placeholder string. */
 const SLOTS = /\/\*nuhokai:(three|scene)\*\/|"nuhokai:(world)"/g;
 
-/** What the map draws of a loaded world: id, name, source, each node's NodeSpec and the placeholders; never paths. */
+/** What the map draws of a loaded world: id, name, source, each node's NodeSpec, each entity's EntitySpec and the placeholders; never paths. */
 function mapWorld(world: LoadedWorld): MapWorld {
-  const { id, name, source, nodes, placeholders } = world;
+  const { id, name, source, nodes, entities, placeholders } = world;
   return {
     id,
     ...(name === undefined ? {} : { name }),
     ...(source === undefined ? {} : { source }),
     nodes: nodes.map((node) => node.spec),
+    entities: entities.map((entity) => entity.spec),
     placeholders,
   };
 }
