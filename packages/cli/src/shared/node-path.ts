@@ -110,7 +110,7 @@ export function findNode(world: Hierarchy, typed: string, root: string): number 
 }
 
 /**
- * The node or entity a typed hierarchy path names: exact and case-sensitive, one segment at a time from the top
+ * NodePath R3, R6: the node or entity a typed hierarchy path names: exact and case-sensitive, one segment at a time from the top
  * level, a dome's nodes and entities alike; one trailing `/` allowed, as Tree prints a collapsed dome. Otherwise one
  * CliError naming the command for the closest match among nodes and entities (the rest of the path corrected as far as
  * it goes), or the command listing the deepest node found; an entity holds nothing, so a path going on below one is a

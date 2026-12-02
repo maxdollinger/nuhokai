@@ -14,7 +14,7 @@ const ENTITY = "◆ ";
  * and their descendants down to `level` (a top-level node counting as 1); with one, the start itself, then its
  * descendants down to `level` below it. `level` 0 prints every descendant. A printed dome whose children are not
  * printed shows `/ (<n>)` after its path, n counting its nodes and entities. Entities print among their siblings, after
- * the nodes, their path marked `◆ `. Sources are named from the cwd through the project directory `root`.
+ * the nodes, their path marked `◆ ` (R7). Sources are named from the cwd through the project directory `root`.
  */
 export function renderTree(world: LoadedWorld, root: string, start: number | null, level: number): string[] {
   const lines: string[] = [];
@@ -41,7 +41,7 @@ export function renderTree(world: LoadedWorld, root: string, start: number | nul
   return lines;
 }
 
-/** The tree of the entity at `position`: its one line, as renderTree prints it among its siblings. */
+/** R7: the tree of the entity at `position`: its one line, as renderTree prints it among its siblings. */
 export function renderEntity(world: LoadedWorld, root: string, position: number): string[] {
   const entity = world.entities[position];
   return entity ? [line(root, entity.spec, `${ENTITY}${entity.path}`)] : [];

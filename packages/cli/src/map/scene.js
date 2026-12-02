@@ -209,7 +209,10 @@ export function scopeView(scene, scope) {
   const lanes = new Map();
   const air = new Map();
 
-  /** An entity: a slab among the islands when the scope holds it, else the island holding it, else at the outer edge. */
+  /**
+   * Viewer R19: an entity is a slab among the islands when the scope holds it, else the island holding it, else at the
+   * outer edge.
+   */
   const entityItem = (index) => {
     const parent = scene.entityParents[index];
     if (parent !== scope) {
@@ -311,7 +314,7 @@ export function scopeView(scene, scope) {
       // A port of a node deeper inside the target island is named with its node.
       const deeper = target.index !== undefined && items.get(target.key).node !== target.index;
       const label = (port) => (deeper ? `${scene.nodes[target.index].name}.${port}` : port);
-      // An entity's one port, or a dome port exposing one, is a data lane: the node works with the data directly.
+      // Viewer R19: an entity's one port, or a dome port exposing one, is a data lane: the node works with the data.
       if (target.entity !== undefined) {
         const name = scene.entities[target.entity].name;
         const shown = items.get(target.key).kind === "island" ? [`${name}.data`] : ["data"];
@@ -499,7 +502,7 @@ function dataPortsOf(scene, index) {
 }
 
 /**
- * What the click panel shows for the entity at `index`: its deprecation note, what, why, fields, the nodes that use
+ * Viewer R19: what the click panel shows for the entity at `index`: its deprecation note, what, why, fields, the nodes that use
  * its data port (directly or through a dome port exposing it), the ports whose shapes name it, and its source.
  */
 export function entityDetailsOf(scene, index) {

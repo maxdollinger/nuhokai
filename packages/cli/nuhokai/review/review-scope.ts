@@ -34,10 +34,6 @@ export const ReviewScope = node({
       text: "Reviewable: a leaf whose source matches at least one file (externals, contracts and nodes not built have none); a node holding entities is a dome, not a leaf. Else one CliError saying why: an invalid argument, as a node path naming no node is.",
     },
     {
-      id: "R9",
-      text: "An entity, found by its exact path, is reviewable on its own when its source matches a file: its items are its what, why and fields (SpecItems.entityItems), its files those of its source, with no uses or drafts, its example its first field. A uses edge to an entity's data port is a dependency on that entity (SpecItems.targets).",
-    },
-    {
       id: "R2",
       text: "files: each entry's files as check finds them (ProjectFiles.expand), named cwd-relative (Path.nameInProject) so they open as printed, then each once, sorted (Path.compareText).",
     },
@@ -61,6 +57,10 @@ export const ReviewScope = node({
     {
       id: "R8",
       text: "deprecated: the deprecation the node is under (Deprecation.deprecationOf), with the path of the node carrying the note, whether that is the node itself (own), that node's spec file and the line of its node() call when known; absent when it is under none. A deprecated node stays reviewable.",
+    },
+    {
+      id: "R9",
+      text: "An entity, found by its exact path, is reviewable on its own when its source matches a file: its items are its what, why and fields (SpecItems.entityItems), its files those of its source, with no uses or drafts, its example its first field. A uses edge to an entity's data port is a dependency on that entity (SpecItems.targets).",
     },
   ],
   testCases: [
@@ -96,6 +96,7 @@ export const ReviewScope = node({
     LoadWorld.load,
     ProjectFiles.expand,
     Path.findComponent,
+    Path.isDome,
     Deprecation.deprecationOf,
     Path.compareText,
     Path.nameInProject,

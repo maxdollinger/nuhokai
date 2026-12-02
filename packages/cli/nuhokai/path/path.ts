@@ -22,7 +22,7 @@ export const Path = node({
   ],
   decisions: [
     {
-      decision: "Port names are the functions' names: nameInWorld, nameInProject, nameNodes, findNode.",
+      decision: "Port names are the functions' names: nameInWorld, nameInProject, nameNodes, findNode, findComponent.",
       why: "One name per operation, in specs, code and tests alike; a reader of either finds the other.",
     },
     {
@@ -46,6 +46,9 @@ export const Path = node({
     nameNodes: NodePath.nameNodes,
     findNode: NodePath.findNode,
     findComponent: NodePath.findComponent,
+    isDome: NodePath.isDome,
+    partsOf: NodePath.partsOf,
+    joinPath: NodePath.joinPath,
     childrenOf: NodePath.childrenOf,
     isAncestor: NodePath.isAncestor,
   },

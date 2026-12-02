@@ -1,4 +1,4 @@
-import type { EntityDef, EntityDraft, NodeId } from "./types.ts";
+import type { EntityDef, EntityDraft, EntityId } from "./types.ts";
 
 /**
  * Declares an entity: a component that is data. Export the result; the export name is the entity's display name.
@@ -22,4 +22,4 @@ import type { EntityDef, EntityDraft, NodeId } from "./types.ts";
  * static fields and infers the handle's type; `.fields()` takes the fields lazily and is not generic, so entities may
  * reference each other in cycles without annotations.
  */
-export declare function entity<const Id extends NodeId = NodeId>(def: EntityDef<Id>): EntityDraft<Id>;
+export declare function entity<const Id extends EntityId = EntityId>(def: EntityDef<Id>): EntityDraft<Id>;

@@ -41,6 +41,27 @@ export const NodePath = node({
         "a path going on below an entity",
       ],
     },
+    isDome: {
+      kind: "call",
+      purpose: "Tell whether a node is a dome",
+      input: "a node, with its node and entity children",
+      output: "whether it holds a node or an entity",
+      errors: [],
+    },
+    partsOf: {
+      kind: "call",
+      purpose: "Count what a node holds directly",
+      input: "a node, with its node and entity children",
+      output: "its node and entity children, counted",
+      errors: [],
+    },
+    joinPath: {
+      kind: "call",
+      purpose: "Name a node or entity by its path",
+      input: "its parent's path, or none at the top level; its name",
+      output: "the parent's path and the name joined with /, the name alone at the top level",
+      errors: [],
+    },
     findNode: {
       kind: "call",
       purpose: "Find the node a hierarchy path names",
@@ -68,16 +89,16 @@ export const NodePath = node({
       text: "findNode: exact, case-sensitive, one segment at a time from the top level. One trailing / is accepted (a collapsed dome as Tree prints it); an empty path or an empty segment (//, a leading /) names no node; a node whose name holds / cannot be addressed, and saying so is the error.",
     },
     {
-      id: "R6",
-      text: "findComponent: findNode's walk over a dome's nodes and entities alike, answering a node or an entity; suggestions and corrections include entity names; a path going on below an entity is an error saying it holds nothing. findNode answers nodes only: a path naming an entity is an error saying so.",
-    },
-    {
       id: "R4",
       text: "No node → one CliError naming the typed path and, at the first segment that matches nothing, the closest name among that parent's children: equal ignoring case, else the smallest edit distance up to a third of the segment's length, ties in walk order; the rest of the path corrected the same way as far as it goes: \"no node 'check/specchek'; did you mean `nuhokai tree Check/SpecCheck`?\", a command like the other. No close name → the command listing the deepest node found: \"no node 'Check/Rules'; `nuhokai tree Check` lists its children\". Paths are quoted; a command is in backticks, carries --path <dir> unless the project directory is the cwd, and quotes a word as a shell needs it, so it runs as printed.",
     },
     {
       id: "R5",
       text: "Two siblings with the segment's name → one CliError naming the path and that `nuhokai check` reports the clash. Paths of such siblings are equal; nameNodes still names both.",
+    },
+    {
+      id: "R6",
+      text: "findComponent: findNode's walk over a dome's nodes and entities alike, answering a node or an entity; suggestions and corrections include entity names; a path going on below an entity is an error saying it holds nothing. findNode answers nodes only: a path naming an entity is an error saying so.",
     },
     {
       id: "C1",

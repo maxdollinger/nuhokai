@@ -12,8 +12,10 @@ import { Inspect } from "./inspect.ts";
 import { LoadWorld } from "./load-world.ts";
 import { WorldMap } from "./map/world-map.ts";
 import { Path } from "./path/path.ts";
+import { PortPath } from "./port-path.ts";
 import { ProjectFiles } from "./project-files.ts";
 import { Review } from "./review/review.ts";
+import { Shapes } from "./shapes.ts";
 import { Tree } from "./tree/tree.ts";
 
 /** The package's own world: the loader's only entry point. */
@@ -35,6 +37,8 @@ export default defineWorld({
     ProjectFiles,
     Diagnostics,
     Deprecation,
+    Shapes,
+    PortPath,
     CheckerClient,
     Path,
     Failure,

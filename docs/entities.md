@@ -1,4 +1,4 @@
-# Entities: plan and spec
+# Entities
 
 Status: implemented. The spec lives in the node specs (`packages/world/nuhokai/world-format.ts`,
 `packages/cli/nuhokai/**`); this page keeps the design and its decisions in one place.
@@ -169,55 +169,18 @@ string. No version bump: `node@1` is widened in place, and `EntitySpec` has no s
 
 ## The CLI
 
-**LoadWorld**
-- Reads `entity`, `.fields` and entity children as it reads nodes; `fields` is never called.
-- `LoadedWorld.entities: LoadedEntity[]` (`{ index, spec, parent, path, file, line?, source?, places? }`), plus
-  `LoadedNode.entities` and `LoadedWorld.topEntities` as positions. `LoadedNode.children` stays nodes only, so code
-  that walks nodes keeps working.
-- `LoadedNode.uses` entries become `{ node: position } | { entity: position } | null`.
-- `listings` and `orphans` carry `kind: "node" | "entity"`.
-- New load errors: a draft without `.fields`, a `fields` that is not a function without parameters, a shape holding
-  a node or a tbd placeholder.
+What each command does with entities is specified where the CLI's architecture is, in the node specs under
+`packages/cli/nuhokai/`, and is not restated here:
+- **Loading:** LoadWorld R16–R18 (`load-world.ts`): entities, shapes, data ports, and the load errors.
+- **Shared answers:** Shapes (`shapes.ts`) for what a shape names, PortPath (`port-path.ts`) for where a port leads,
+  Deprecation for notes on entities, NodePath for paths and domes.
+- **`check`:** SpecCheck R1–R4, R9, R12–R14 (`check/spec-check/spec-check.ts`), DataRules and SourceRules R5.
+- **`tree`:** TreeLines R7. **`map`:** Viewer R19. **`review`:** ReviewScope R9, SpecItems R8, PromptText R9.
+- **`init`:** ExampleWorld R2: the example world holds one entity, `Greeting`.
 
-**Check** (DataRules and SourceRules); as today, nothing tsc already reported is repeated.
+## Decisions
 
-| Rule                                                                                                   | Severity |
-| ------------------------------------------------------------------------------------------------------ | -------- |
-| Duplicate ids, entity listed twice, sibling names clash (the existing rules, entities included)        | error    |
-| Entity exported but not reachable from the world                                                       | warning  |
-| A shape or field names an entity that is not reachable, or one it cannot see (Visibility)              | error    |
-| Blank or missing `what` or `why`; reserved or empty field name tsc could not see                       | error    |
-| `source` outside the world's, or a glob matching no files (the existing SourceRules); it owns no files | error    |
-| A port shape or a `uses` edge reaches a deprecated entity (the existing deprecation rule)              | warning  |
-
-**Tree:** entities print among their siblings, after the nodes, their path marked as data:
-`◆ Shop/Order | src/orders/order.ts | A customer's order…`; a collapsed dome counts them as children.
-
-**Map:** entities drawn in their dome as flat markers, not towers; data edges in their own style. An entity's panel
-shows what, why, fields, the nodes using its data port and the ports passing it. Search finds entities.
-
-**Review:** an entity can be reviewed on its own, its code against its fields. A node's review lists the entities
-its shapes name, and gives the full fields of those whose data port it uses; code touching an entity's storage
-without that edge is a finding.
-
-**Init:** the example world gets a dome with an entity and a node that uses and passes it.
-
-## Plan
-
-One PR per step, each green on `bun test && bun run typecheck && bun run check`, the specs updated first.
-1. **Format types.** `entity()`, `EntityRef`, `ShapeDef` in every shape position, entities in `children`, the data
-   port in `uses` and in dome ports, `data` in every switch on a port's kind. `node-spec.ts`, `example/`,
-   `type-errors.ts`, `declarations.test.ts` (an entity cycle across two files), the package README and
-   `world-format.ts` with the decisions below. Main risk: the dome port types must accept an entity child's data
-   port.
-2. **Loader.**
-3. **Check.** `entity` and `.fields` join the allowed calls in world files.
-4. **Tree and review.**
-5. **Map.**
-6. **Init and READMEs**, then a minor release.
-
-## Decisions for `world-format.ts`
-
+Also recorded in `packages/world/nuhokai/world-format.ts`, where they are kept current.
 - **Two steps, `entity(static).fields(() => fields)`.** Why: entities reference each other in cycles, and one
   generic call fails tsc on them (TS7022). Rejected: fields in one call; fields as a plain object (mutual
   references in one file fail TS2448).

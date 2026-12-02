@@ -55,7 +55,7 @@ type NameRule<Name extends string> = Blank<Name> extends true ? Forbidden<"name 
  * static fields and infers the handle's type; `.fields()` takes the fields lazily and is not generic, so entities may
  * reference each other in cycles without annotations.
  */
-export declare function entity<const Id extends NodeId = NodeId>(def: EntityDef<Id>): EntityDraft<Id>;
+export declare function entity<const Id extends EntityId = EntityId>(def: EntityDef<Id>): EntityDraft<Id>;
 
 // ─── inherited.d.ts ───
 /**
@@ -352,7 +352,7 @@ export declare const tbd: {
 };
 
 // ─── types.d.ts ───
-export type { NodeId };
+export type { EntityId, NodeId };
 /**
  * Types of the world format: nodes as TS files whose edges are
  * typed references to other nodes, so `tsc` catches dangling references.
@@ -467,7 +467,7 @@ export type TbdPortRef<K extends PortKind = PortKind> = UnresolvedPortRef<K>;
  * Reference to an entity: the type of `entity(…).fields(…)`. Named in shapes, listed in `children`; its one port is
  * `data`, also under `ports`.
  */
-export interface EntityRef<Id extends NodeId = NodeId> extends EntityBrand {
+export interface EntityRef<Id extends EntityId = EntityId> extends EntityBrand {
     readonly [entityFlags]: {
         readonly id: Id;
     };
@@ -482,7 +482,7 @@ export interface EntityRef<Id extends NodeId = NodeId> extends EntityBrand {
  * An entity's data port, e.g. `Order.data`. Accepted in `uses` and, for a direct entity child, in a dome's `ports`.
  * Its `node` is the entity, so a dome's port rules compare its id like any child port's.
  */
-export interface DataPortRef<Id extends NodeId = NodeId> extends PortBrand {
+export interface DataPortRef<Id extends EntityId = EntityId> extends PortBrand {
     readonly $ref: "port";
     readonly kind: "data";
     /** The entity declaring the port. */
@@ -503,16 +503,20 @@ export type ParentRef<Id extends NodeId = NodeId> = NodeRef<false, false, Id>;
 export type ChildRef = NodeRef<false, boolean>;
 /** A node that can be implemented. */
 export type ContractRef = NodeRef<boolean, true>;
-/** The literal id of a node or entity reference. */
+/** The literal id of a node reference. */
 export type NodeIdOf<N> = N extends {
     readonly [nodeFlags]: {
         readonly id: infer Id extends NodeId;
     };
-} ? Id : N extends {
+} ? Id : never;
+/** The literal id of an entity reference. */
+export type EntityIdOf<E> = E extends {
     readonly [entityFlags]: {
-        readonly id: infer Id extends NodeId;
+        readonly id: infer Id extends EntityId;
     };
 } ? Id : never;
+/** The literal id of a dome's child, a node or an entity: what a dome port's reference is held against. */
+type ChildIdOf<C> = NodeIdOf<C> | EntityIdOf<C>;
 /** `T` with every object and array readonly, so `as const` fragments are accepted. */
 type Authored<T> = T extends readonly (infer U)[] ? readonly Authored<U>[] : T extends object ? {
     readonly [K in keyof T]: Authored<T[K]>;
@@ -720,11 +724,11 @@ export type ChildNodesRules<C extends readonly unknown[]> = C extends readonly [
     readonly [I in keyof C]: NodeChildRule<C[I]>;
 };
 /** The literal ids of a dome's direct children. */
-type ChildIds<C extends readonly unknown[]> = NodeIdOf<C[number]>;
+type ChildIds<C extends readonly unknown[]> = ChildIdOf<C[number]>;
 /** The node id a port reference points at; `never` for an unresolved placeholder. */
 type DomePortId<R> = R extends {
     readonly node: infer N;
-} ? NodeIdOf<N> : never;
+} ? ChildIdOf<N> : never;
 type WrongDomePorts<C extends readonly unknown[], R> = {
     [K in keyof R]: [DomePortId<R[K]>] extends [never] ? K : [DomePortId<R[K]>] extends [ChildIds<C>] ? never : K;
 }[keyof R];
@@ -830,11 +834,11 @@ export type FieldsDef = {
 /** Entity-spec fields the world format replaces or derives. */
 type EntityReplaced = "id" | "name" | "parent" | "fields";
 /** The static fields every entity authors: step one of `entity`. All but `id` are `EntitySpec` fields. */
-export interface EntityDef<Id extends NodeId = NodeId> extends Authored<Omit<EntitySpec, EntityReplaced>> {
+export interface EntityDef<Id extends EntityId = EntityId> extends Authored<Omit<EntitySpec, EntityReplaced>> {
     readonly id: Id;
 }
 /** What `entity` returns. Not an entity yet: call `.fields()`, also with `() => ({})`. */
-export interface EntityDraft<Id extends NodeId> {
+export interface EntityDraft<Id extends EntityId> {
     readonly $ref: "entityDraft";
     /**
      * Adds the fields and returns the entity's handle. A function, so entities may reference each other in cycles,
@@ -843,6 +847,14 @@ export interface EntityDraft<Id extends NodeId> {
     fields(fields: () => FieldsDef): EntityRef<Id>;
 }
 export type _EntityFieldsInSync = InSync<Equals<keyof EntityDef | EntityReplaced, keyof EntitySpec>>;
+/** What the loader reads an authored shape as: an entity becomes a mention, prose stays prose. */
+type ShapeAsRead<S> = S extends string ? S : S extends EntityRef ? [EntityMention] : S extends readonly (infer Part)[] ? (Part extends EntityRef ? EntityMention : Part)[] : never;
+/** Every authored shape, a port's and an entity field's alike, is read as the node spec's `Shape`. */
+export type _ShapeInSync = InSync<[ShapeAsRead<ShapeDef>] extends [Shape] ? true : false>;
+/** An entity's authored fields are shapes, as the node spec's `EntitySpec.fields` holds them. */
+export type _FieldShapesInSync = InSync<[
+    ShapeAsRead<FieldsDef[string]>
+] extends [EntitySpec["fields"][number]["shape"]] ? true : false>;
 type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => (T extends B ? 1 : 2) ? true : false;
 type LeafKeys = keyof NodeShape<undefined, PortsDef, boolean, boolean, NodeId, readonly ContractRef[], RequirementsDef, TestCasesDef>;
 type DomeKeys = keyof NodeShape<readonly unknown[], DomePortsDef, boolean, boolean, NodeId, readonly ContractRef[], RequirementsDef, TestCasesDef>;

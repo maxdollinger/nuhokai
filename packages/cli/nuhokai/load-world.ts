@@ -4,11 +4,12 @@ import { FileSystem } from "./external.ts";
 import { Failure } from "./failure.ts";
 import { Inspect } from "./inspect.ts";
 import { Path } from "./path/path.ts";
+import { Shapes } from "./shapes.ts";
 
 /** The world as plain NodeSpec data. Reads, never runs, judges nothing. */
 export const LoadWorld = node({
   id: "01a179c9-f7b6-7074-9245-bb542a950ec4",
-  what: "Read nuhokai/ without running it into plain data: the world, each node as its NodeSpec placed in the hierarchy and its edges, tbd placeholders, and where everything is written.",
+  what: "Read nuhokai/ without running it into plain data: the world, each node as its NodeSpec and each entity as its EntitySpec placed in the hierarchy, the nodes' edges, tbd placeholders, and where everything is written.",
   why: "Every command works on the same data and no world file is ever run. Checks no rule; writes nothing in the project.",
   source: ["src/load/**"],
   ports: {
@@ -17,7 +18,7 @@ export const LoadWorld = node({
       purpose: "Load the project directory's world",
       input: "project directory, cwd-relative",
       output:
-        "id, name, source: the world's; file: the world file, cwd-relative; definedIn: the file holding the defineWorld call (file, or one it re-exports the world from), with line? of that call, and sourcePlaces? of the world's source; nodes: { index, spec: NodeSpec, parent: position | null, children: positions, uses: (position | null)[], contracts: (position | null)[], path, file, line?, source?: { at?, entries }, places?: { what?, why?, ports, requirements, testCases, decisions, uses } }[]; top: positions; placeholders: { kind, description, name?, users: node ids }[]; listings: { node: node id, parent: node id | null, file, line? }[]; orphans: { id, name, file, line? }[]; every place a line, never a column",
+        "id, name, source: the world's; file: the world file, cwd-relative; definedIn: the file holding the defineWorld call (file, or one it re-exports the world from), with line? of that call, and sourcePlaces? of the world's source; nodes: { kind: node, index, spec: NodeSpec, parent: position | null, children: positions, entities: entity positions, uses: ({ node: position } | { entity: position } | null)[], contracts: (position | null)[], path, file, line?, source?: { at?, entries }, places?: { what?, why?, ports, requirements, testCases, decisions, uses } }[]; top: positions; entities: { kind: entity, index, spec: EntitySpec, parent: position | null, path, file, line?, source?, places?: { what?, why?, fields } }[]; topEntities: positions; placeholders: { kind, description, name?, users: node ids }[]; listings: { kind: node | entity, node: its id, parent: node id | null, file, line? }[]; orphans: { kind: node | entity, id, name, file, line? }[]; every place a line, never a column",
       errors: [
         "NoWorldError: no world at nuhokai/, naming init",
         "NoWorldError: non-directory at nuhokai/",
@@ -29,6 +30,10 @@ export const LoadWorld = node({
         "a symlink in nuhokai/ cannot be resolved",
         "a symlink in nuhokai/ leads outside the project directory",
         "a value refers to itself while being read",
+        "an entity draft without .fields(), or .fields() without a function or returning no object",
+        "a node, port, draft or placeholder in a shape",
+        "a property of an entity other than its data port",
+        "a dome port exposing the data port of an entity that is not its direct child",
       ],
     },
   },
@@ -272,7 +277,9 @@ export const LoadWorld = node({
     Inspect.requireWorld,
     Path.nameInWorld,
     Path.nameNodes,
+    Path.joinPath,
     Path.isInside,
+    Shapes.shapeKeys,
     Failure.format,
     FileSystem.read,
     FileSystem.write,

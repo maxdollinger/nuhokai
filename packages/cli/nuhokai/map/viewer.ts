@@ -19,10 +19,6 @@ export const Viewer = node({
   requirements: [
     { id: "R1", text: "Top level: top-level nodes as islands. A dome: its direct children as islands." },
     {
-      id: "R19",
-      text: "Entities: a scope's entities are flat slabs on the level rings, below the nodes working with them (a data lane counts as a call for levels), with a dot per node using them; an entity outside the scope is at the outer edge, one inside an island is that island. A use of an entity's data port, or of a dome port exposing one, is a data lane in its own colour; a dome's data port enters at its entity. A slab's panel shows its what, why, fields, the nodes using it (directly or via a dome port) and the ports passing it; a node's panel names the entities each port passes. Search finds entities after nodes.",
-    },
-    {
       id: "R2",
       text: "Double-click opens a dome; breadcrumbs lead back. The top level, first breadcrumb and page title carry the world's name, else World.",
     },
@@ -83,6 +79,10 @@ export const Viewer = node({
     {
       id: "R18",
       text: "Cones, a button, off at first, remembered per browser: off, a hovered or selected tower lights its direct neighbours and the lanes to them; on, everything it depends on and everything that depends on it, by calls and events, fading with each hop, the lanes between them red toward what it depends on and blue from what depends on it. A hovered or selected tower shows a card in place of its name: its level, what is inside, and both counts, direct and in all, each with its mark from the ground.",
+    },
+    {
+      id: "R19",
+      text: "Entities: a scope's entities are flat slabs on the level rings, below the nodes working with them (a data lane counts as a call for levels), with a dot per node using them; an entity outside the scope is at the outer edge, one inside an island is that island. A use of an entity's data port, or of a dome port exposing one, is a data lane in its own colour; a dome's data port enters at its entity. A slab's panel shows its what, why, fields, the nodes using it (directly or via a dome port) and the ports passing it; a node's panel names the entities each port passes. Search finds entities after nodes.",
     },
   ],
   testCases: [

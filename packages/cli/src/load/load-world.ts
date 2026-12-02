@@ -492,7 +492,7 @@ async function usesOf(context: Context, node: NodeV, placeholders: Map<Placehold
       if (!placeholder.users.includes(node.id)) placeholder.users.push(node.id);
       continue;
     }
-    // An entity's data port: the edge goes to the entity.
+    // R18: an entity's data port: the edge goes to the entity, its port data.
     if (ref instanceof DataPortV) {
       const used = ports.get(ref.entity) ?? { port: [], item };
       if (!used.port.includes("data")) used.port.push("data");
@@ -613,7 +613,7 @@ function portData(reader: Reader, port: Rec, where: At, path: string): unknown {
   return { ...(plain(reader, rest, where, path) as object), ...shapes };
 }
 
-/** An entity's EntitySpec: its static fields as plain data, its fields read as shapes. */
+/** R16, R17: an entity's EntitySpec: its static fields as plain data, its fields read as shapes. */
 async function entitySpecOf(context: Context, { entity, parent }: PlacedEntity): Promise<EntitySpec> {
   const name = nodeName(context, entity);
   const { id, ...rest } = entity.def;

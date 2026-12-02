@@ -1,6 +1,8 @@
 import { node } from "@nuhokai/world";
 import { Deprecation } from "../deprecation.ts";
 import { Failure } from "../failure.ts";
+import { PortPath } from "../port-path.ts";
+import { Shapes } from "../shapes.ts";
 
 /** The items of a node's spec a review cites, each by a stable reference. Pure. */
 export const SpecItems = node({
@@ -35,10 +37,6 @@ export const SpecItems = node({
   },
   requirements: [
     {
-      id: "R8",
-      text: "Shapes are worded with their entities: each by its name, then its path and what in brackets ('cart lines of OrderLine (Shop/OrderLine: One line.)'), in a port's details and an entity's fields. An entity's items: what, why, then fields.<name>, each a field, at its line.",
-    },
-    {
       id: "R1",
       text: "References by id or name, never by a position a reorder shifts, where the format gives one, and only these: what, why (only when the node has one: an external may not), ports.run, requirements[R2], edges.uses[LoadWorld], testCases[0], decisions[1]. A port's input, output, errors, payload and transport, and a decision's rejected options, are its details, one line each below it, cited by the item's own reference.",
     },
@@ -65,6 +63,10 @@ export const SpecItems = node({
     {
       id: "R7",
       text: "targets: a target whose use meets a deprecation (Deprecation.deprecationsOfUse) carries each, by the path of the node carrying the note; one meeting none, or one the world never reaches, carries none.",
+    },
+    {
+      id: "R8",
+      text: "Shapes are worded with their entities: each by its name, then its path and what in brackets ('cart lines of OrderLine (Shop/OrderLine: One line.)'), in a port's details and an entity's fields. An entity's items: what, why, then fields.<name>, each a field, at its line.",
     },
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
@@ -103,4 +105,6 @@ export const SpecItems = node({
       ],
     },
   ],
-}).edges({ uses: () => [Failure.format, Deprecation.deprecationsOfUse] });
+}).edges({
+  uses: () => [Failure.format, Deprecation.deprecationsOfUse, PortPath.leadOf, Shapes.shapeKeys, Shapes.shapeWords],
+});

@@ -78,4 +78,4 @@ export const TreeLines = node({
       ],
     },
   ],
-}).edges({ uses: () => [Path.nameInProject, Path.childrenOf, Failure.format] });
+}).edges({ uses: () => [Path.nameInProject, Path.childrenOf, Path.partsOf, Failure.format] });

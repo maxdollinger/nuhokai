@@ -235,7 +235,7 @@ class EntityDraft {
 class FieldsFn {
   constructor(readonly draft: EntityDraft) {}
 }
-/** entity(def).fields(fields): an entity, by identity. */
+/** entity(def).fields(fields): an entity, by identity (LoadWorld R16). */
 export class EntityV {
   /** Its fields, once read (Reader.fieldsOf). */
   read?: Promise<Rec | undefined>;
@@ -253,7 +253,7 @@ export class EntityV {
 class EntityPortsNs {
   constructor(readonly entity: EntityV) {}
 }
-/** An entity's one port, `data`. */
+/** An entity's one port, `data` (LoadWorld R18). */
 export class DataPortV {
   constructor(readonly entity: EntityV) {}
 }
@@ -739,7 +739,7 @@ export class Reader {
     return children;
   }
 
-  /** An entity's fields as authored, read once from its function: a record of shapes by name, else undefined. */
+  /** An entity's fields as authored, read once from its function, never called: shapes by name, else undefined (R16). */
   fieldsOf(entity: EntityV): Promise<Rec | undefined> {
     entity.read ??= this.edgeValue(entity.fields).then((fields) => (isRec(fields) ? fields : undefined));
     return entity.read;
@@ -932,7 +932,7 @@ function isPrimitive(value: Val): value is string | number | boolean {
 }
 
 /**
- * A shape as the node spec holds it (`Shape`), from `value` at `path`: a string stays a string; an entity, or a list
+ * LoadWorld R17: a shape as the node spec holds it (`Shape`), from `value` at `path`: a string stays a string; an entity, or a list
  * of strings and entities, becomes a list of strings and `{ entity: id }`. Other data (a number, null, an object) is
  * kept as `plain` keeps it, for tsc and check to report beside every other finding; only a format object (a node, a
  * port, a draft, a placeholder) is a LoadError naming its path.

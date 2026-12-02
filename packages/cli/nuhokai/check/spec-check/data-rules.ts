@@ -2,6 +2,8 @@ import { node } from "@nuhokai/world";
 import { Deprecation } from "../../deprecation.ts";
 import { Diagnostics } from "../../diagnostics.ts";
 import { Path } from "../../path/path.ts";
+import { PortPath } from "../../port-path.ts";
+import { Shapes } from "../../shapes.ts";
 
 /** The rules on the loaded world alone: R1–R5, R9, R11–R14. */
 export const DataRules = node({
@@ -36,9 +38,14 @@ export const DataRules = node({
   uses: () => [
     Diagnostics.locate,
     Diagnostics.nodeError,
+    Diagnostics.nodeWarning,
     Path.childrenOf,
     Path.isAncestor,
+    Path.isDome,
     Deprecation.deprecationOf,
     Deprecation.deprecationsOfUse,
+    PortPath.leadOf,
+    Shapes.entityIdsIn,
+    Shapes.entityIdsOfPort,
   ],
 });
