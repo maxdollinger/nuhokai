@@ -31,13 +31,27 @@ export function locate(place: { readonly file: string; readonly line?: number | 
   return place.line === undefined ? { file: place.file } : { file: place.file, line: place.line };
 }
 
-/** An error about a node: at its node() call, named by its path. */
+/**
+ * An error about a node or entity, named by its path: at `at`, one of its items, when given, else at its node() or
+ * entity() call.
+ */
 export function nodeError(
   node: { readonly file: string; readonly line?: number; readonly path: string },
   rule: string,
   fix: string,
+  at?: { readonly file: string; readonly line?: number | undefined },
 ): Finding {
-  return { severity: "error", ...locate(node), node: node.path, rule, fix };
+  return { severity: "error", ...locate(at ?? node), node: node.path, rule, fix };
+}
+
+/** A warning about a node or entity, placed and named as nodeError places and names an error. */
+export function nodeWarning(
+  node: { readonly file: string; readonly line?: number; readonly path: string },
+  rule: string,
+  fix: string,
+  at?: { readonly file: string; readonly line?: number | undefined },
+): Finding {
+  return { ...nodeError(node, rule, fix, at), severity: "warning" };
 }
 
 /**

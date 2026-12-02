@@ -47,9 +47,17 @@ export const PromptText = node({
       id: "R8",
       text: "Each allowed dependency is one line: its path, the ports used, in parentheses its source (or that it is external, known by name, what and why alone, or has no source yet) and any deprecation, then its what, and ' Why: ' with its why when it has one.",
     },
+    {
+      id: "R9",
+      text: "An entity whose data port the node uses is listed among the allowed dependencies with its source and its fields in full, and the prompt says that a data port allows working with that entity directly and with no other; a prompt without such a use says nothing of entities.",
+    },
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
   testCases: [
+    {
+      text: "A scope using Order.data → Order listed with its source and fields, OrderLine named in them with its path and what, and the line on data ports; a scope without one → no such line.",
+      demonstrates: ["R9"],
+    },
     {
       text: "LoadWorld with a why → '- LoadWorld: load (source src/load/**): Read nuhokai/. Why: Never runs it.'; Terminal, external without one → '- Terminal: print (external: known by name, what and why alone): Whoever runs nuhokai.'",
       demonstrates: ["R8"],

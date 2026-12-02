@@ -1,6 +1,8 @@
 import { node } from "@nuhokai/world";
 import { Deprecation } from "../deprecation.ts";
 import { Failure } from "../failure.ts";
+import { PortPath } from "../port-path.ts";
+import { Shapes } from "../shapes.ts";
 
 /** The items of a node's spec a review cites, each by a stable reference. Pure. */
 export const SpecItems = node({
@@ -62,9 +64,17 @@ export const SpecItems = node({
       id: "R7",
       text: "targets: a target whose use meets a deprecation (Deprecation.deprecationsOfUse) carries each, by the path of the node carrying the note; one meeting none, or one the world never reaches, carries none.",
     },
+    {
+      id: "R8",
+      text: "Shapes are worded with their entities: each by its name, then its path and what in brackets ('cart lines of OrderLine (Shop/OrderLine: One line.)'), in a port's details and an entity's fields. An entity's items: what, why, then fields.<name>, each a field, at its line.",
+    },
     { id: "C1", kind: "constraint", text: "No filesystem access, load or printing." },
   ],
   testCases: [
+    {
+      text: "Orders.place taking [Line, 's'] and giving Order → details 'input: Line (Line: One line.) s', 'output: Order (Order: An order.)'; Order's items → what, why, fields.lines at their lines.",
+      demonstrates: ["R8"],
+    },
     {
       text: "Orders implements Store, uses Stock.reserve, the orphan Lost and Stock.count, and has a decision with one rejected option → what, why, ports.place with its payload below it, its requirements, edges.uses[Stock] (reserve, count) and edges.uses[Lost], its test case, decisions[0] with the rejected option below it, then Store's ports, requirements and test case prefixed Store., at Store's lines; no ports.place.payload or decisions[0].rejected[0].",
       demonstrates: ["R1", "R2", "R3", "R6"],
@@ -95,4 +105,6 @@ export const SpecItems = node({
       ],
     },
   ],
-}).edges({ uses: () => [Failure.format, Deprecation.deprecationsOfUse] });
+}).edges({
+  uses: () => [Failure.format, Deprecation.deprecationsOfUse, PortPath.leadOf, Shapes.shapeKeys, Shapes.shapeWords],
+});

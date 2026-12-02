@@ -10,15 +10,18 @@
  */
 import { type Dirent, existsSync, readdirSync, realpathSync, type Stats, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Edge, NodeSpec, Port, UsesEdge } from "@nuhokai/world/node-spec";
+import type { Edge, EntitySpec, NodeSpec, Port, UsesEdge } from "@nuhokai/world/node-spec";
 import type { SourceFile } from "typescript/unstable/ast";
 import { checkerPath, withChecker } from "../shared/checker-client.ts";
 import { errorLine, oneLine } from "../shared/failure.ts";
 import { requireWorld } from "../shared/inspect.ts";
-import { nameNodes } from "../shared/node-path.ts";
+import { type ComponentRef, joinPath, nameNodes } from "../shared/node-path.ts";
+import { SHAPE_KEYS } from "../shared/shapes.ts";
 import { isInside, nameInWorld, WORLD_GENERATED_DIR, WORLD_INDEX } from "../shared/world-path.ts";
 import {
   type At,
+  DataPortV,
+  EntityV,
   Fn,
   InheritedV,
   type Line,
@@ -31,6 +34,7 @@ import {
   Reader,
   type Rec,
   type SourcePlaces,
+  shape,
   type Val,
   valueInWords,
   WorldV,
@@ -48,8 +52,11 @@ export interface Placeholder {
   readonly users: string[];
 }
 
-/** One place a node is listed: in a dome's children, or in the world's (`parent` null). */
+/** One place a node or entity is listed: in a dome's children, or in the world's (`parent` null). */
 export interface Listing {
+  /** What is listed: a node or an entity. */
+  readonly kind: "node" | "entity";
+  /** Its id. */
   readonly node: string;
   readonly parent: string | null;
   /** The file the list was written in: its owner's node() or defineWorld call's. */
@@ -58,8 +65,9 @@ export interface Listing {
   readonly line?: number;
 }
 
-/** An exported node the walk from the world never reaches. */
+/** An exported node or entity the walk from the world never reaches. */
 export interface Orphan {
+  readonly kind: "node" | "entity";
   readonly id: string;
   readonly name: string;
   /** The defining file, else the first that exports it, named from the cwd. */
@@ -83,20 +91,58 @@ export interface SpecPlaces {
   readonly uses: readonly (number | undefined)[];
 }
 
+/**
+ * A uses edge's target: a node or an entity (by its data port), by position in `nodes` or `entities`; null for one
+ * the walk never reaches, an orphan (R14, R18).
+ */
+export type UseTarget = ComponentRef | null;
+
+/** Where an entity's items were written in its file, by line: what, why and each field, in order. */
+export interface EntityPlaces {
+  readonly what?: number;
+  readonly why?: number;
+  readonly fields: readonly (number | undefined)[];
+}
+
+/** A reachable entity as loaded: its EntitySpec, where it sits in the hierarchy, and where it is defined (R16). */
+export interface LoadedEntity {
+  /** What it is, so code tells it from a node by this alone. */
+  readonly kind: "entity";
+  /** Its position in the world's `entities`. */
+  readonly index: number;
+  readonly spec: EntitySpec;
+  /** Its parent's position in `nodes`, null at the top level. */
+  readonly parent: number | null;
+  /** Its hierarchy path from the world, `Shop/Orders/Order`, as a node's. */
+  readonly path: string;
+  /** Its defining file (R2), named from the cwd. */
+  readonly file: string;
+  /** The line of its entity() call; absent when the defining file is not the one holding the call. */
+  readonly line?: number;
+  /** Where its source and each entry were written in `file`, when it holds the call. */
+  readonly source?: SourcePlaces;
+  /** Where its what, why and fields were written in `file`, when it holds the call. */
+  readonly places?: EntityPlaces;
+}
+
 /** A reachable node as loaded: its NodeSpec, where it sits in the hierarchy, and where it is defined. */
 export interface LoadedNode {
+  /** What it is, so code tells it from an entity by this alone. */
+  readonly kind: "node";
   /** Its position in the world's `nodes`. */
   readonly index: number;
   readonly spec: NodeSpec;
   /** Its parent's position in `nodes`, null at the top level; unambiguous under duplicate ids. */
   readonly parent: number | null;
-  /** Its direct children's positions in `nodes`, in list order. */
+  /** Its direct node children's positions in `nodes`, in list order. */
   readonly children: readonly number[];
+  /** Its direct entity children's positions in `entities`, in list order. */
+  readonly entities: readonly number[];
   /**
-   * Its uses edges' targets by position, in its edges' order: `uses[i]` is `spec.edges[i]`'s, as uses edges come
-   * first; null for one the walk never reaches, an orphan (R14).
+   * Its uses edges' targets, in its edges' order: `uses[i]` is `spec.edges[i]`'s, as uses edges come first; a node,
+   * an entity whose data port it uses, or null for one the walk never reaches, an orphan (R14).
    */
-  readonly uses: readonly (number | null)[];
+  readonly uses: readonly UseTarget[];
   /** Its implements edges' contracts by position, in its edges' order; null for one the walk never reaches (R14). */
   readonly contracts: readonly (number | null)[];
   /** Its hierarchy path from the world, `Check/SpecCheck`, as NodePath names it: how every command names a node. */
@@ -134,6 +180,10 @@ export interface LoadedWorld {
   readonly nodes: readonly LoadedNode[];
   /** The top-level nodes' positions in `nodes`, in the world's list order. */
   readonly top: readonly number[];
+  /** Depth-first from the world, as `nodes`: an entity after its parent, in list order, each once. */
+  readonly entities: readonly LoadedEntity[];
+  /** The top-level entities' positions in `entities`, in the world's list order. */
+  readonly topEntities: readonly number[];
   /** Ordered by first use. */
   readonly placeholders: Placeholder[];
   /** Every listing in walk order, a repeat included: what `nodes` drops, check reports. */
@@ -261,12 +311,12 @@ interface Named {
 /** Each world file's exports, in sorted file order. */
 type Modules = readonly (readonly [file: string, exports: readonly [string, Val][]])[];
 
-/** What building the world needs at every step: the reader, the world file, and the export names of nodes and placeholders. */
+/** What building the world needs at every step: the reader, the world file, and the export names of nodes, entities and placeholders. */
 interface Context {
   readonly reader: Reader;
   /** The world file, nuhokai/index.ts, named from the cwd. */
   readonly worldFile: string;
-  readonly nodeNames: ReadonlyMap<NodeV, Named>;
+  readonly nodeNames: ReadonlyMap<NodeV | EntityV, Named>;
   readonly placeholderNames: ReadonlyMap<PlaceholderV, Named>;
 }
 
@@ -276,8 +326,17 @@ interface Placed {
   readonly parent: NodeV | null;
 }
 
+/** An entity as the walk placed it, under its parent (null at the top level). */
+interface PlacedEntity {
+  readonly entity: EntityV;
+  readonly parent: NodeV | null;
+}
+
 /** R2: each value `is` picks, named by the defining file's export, else the first export in sorted file order. */
-function namesOf<T extends NodeV | PlaceholderV>(modules: Modules, is: (value: Val) => value is T): Map<T, Named> {
+function namesOf<T extends NodeV | EntityV | PlaceholderV>(
+  modules: Modules,
+  is: (value: Val) => value is T,
+): Map<T, Named> {
   const named = new Map<T, Named>();
   for (const definersOnly of [true, false]) {
     for (const [file, exports] of modules) {
@@ -290,13 +349,13 @@ function namesOf<T extends NodeV | PlaceholderV>(modules: Modules, is: (value: V
   return named;
 }
 
-/** The file errors about a node name (R2); the world file for the world itself. */
-function fileOf(context: Context, node: NodeV | null): string {
+/** The file errors about a node or entity name (R2); the world file for the world itself. */
+function fileOf(context: Context, node: NodeV | EntityV | null): string {
   return node ? (context.nodeNames.get(node)?.file ?? node.at.file) : context.worldFile;
 }
 
-/** A node's name: its export name (R2), else its id. */
-function nodeName(context: Context, node: NodeV): string {
+/** A node's or entity's name: its export name (R2), else its id. */
+function nodeName(context: Context, node: NodeV | EntityV): string {
   return context.nodeNames.get(node)?.name ?? node.id;
 }
 
@@ -327,13 +386,13 @@ function worldIn(
   }
   if (!Array.isArray(world.def.children)) {
     const at = reader.propertyAt(world.def, "children") ?? world.at;
-    throw new LoadError(at.file, at, "the world's children is not a list of nodes: children: [A, B]");
+    throw new LoadError(at.file, at, "the world's children is not a list of nodes and entities: children: [A, B]");
   }
   return { at: world.at, def: world.def, id: world.def.id, children: world.def.children };
 }
 
-/** A node's load error, at its node() call. */
-function failAt(context: Context, node: NodeV, rule: string): LoadError {
+/** A node's or entity's load error, at its node() or entity() call. */
+function failAt(context: Context, node: NodeV | EntityV, rule: string): LoadError {
   return new LoadError(node.at.file, node.at, `${nodeName(context, node)}${rule}`);
 }
 
@@ -341,25 +400,27 @@ function failAt(context: Context, node: NodeV, rule: string): LoadError {
 async function walk(
   context: Context,
   world: { at: At; def: Rec; children: readonly Val[] },
-): Promise<{ placed: Placed[]; listings: Listing[] }> {
+): Promise<{ placed: Placed[]; placedEntities: PlacedEntity[]; listings: Listing[] }> {
   const { reader } = context;
   const placed: Placed[] = [];
+  const placedEntities: PlacedEntity[] = [];
   const listings: Listing[] = [];
-  const seen = new Set<NodeV>();
+  const seen = new Set<NodeV | EntityV>();
   const place = async (children: readonly Val[], parent: NodeV | null): Promise<void> => {
     for (const [position, child] of children.entries()) {
       // The item in the list owner's file (or the spread that brought it in); else the owner's call.
       const listedAt = parent ? parent.at : world.at;
       const at = reader.itemIn(children, position, listedAt.file);
-      if (!(child instanceof NodeV)) {
+      if (!(child instanceof NodeV) && !(child instanceof EntityV)) {
         const owner = parent ? `${nodeName(context, parent)}'s children` : "the world's children";
-        const what = `${owner} list a value that is not a node: item ${position + 1} is ${valueInWords(child)}; list nodes made by node(...).edges(...), e.g. children: [A, B]`;
+        const what = `${owner} list a value that is not a node: item ${position + 1} is ${valueInWords(child)}; list nodes made by node(...).edges(...) and entities made by entity(...).fields(...), e.g. children: [A, B]`;
         const where = at ?? listedAt;
         // tsc reports a bad item at the `children:` property when the item came in through a spread.
         const property = reader.propertyAt(parent ? parent.def : world.def, "children");
         throw new LoadError(where.file, where, what, property?.file === where.file ? [property] : []);
       }
       listings.push({
+        kind: child instanceof EntityV ? "entity" : "node",
         node: child.id,
         parent: parent ? parent.id : null,
         file: listedAt.file,
@@ -367,16 +428,20 @@ async function walk(
       });
       if (seen.has(child)) continue;
       seen.add(child);
+      if (child instanceof EntityV) {
+        placedEntities.push({ entity: child, parent });
+        continue;
+      }
       placed.push({ node: child, parent });
       await place(context.reader.childrenOf(child), child);
     }
   };
   await place(world.children, null);
-  return { placed, listings };
+  return { placed, placedEntities, listings };
 }
 
-/** A lazy part of a node, read; a failure is a load error about the node's file, as the loader words it. */
-async function lazily<T>(context: Context, node: NodeV, field: string, read: () => Promise<T>): Promise<T> {
+/** A lazy part of a node or entity, read; a failure is a load error about its file, as the loader words it. */
+async function lazily<T>(context: Context, node: NodeV | EntityV, field: string, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
@@ -399,20 +464,20 @@ async function edgeList(context: Context, node: NodeV, edge: "uses" | "implement
 }
 
 /** A node's edges of one kind as read, each with its target. */
-interface ReadEdges<E extends Edge> {
+interface ReadEdges<E extends Edge, T = NodeV> {
   readonly edges: E[];
-  readonly targets: NodeV[];
+  readonly targets: T[];
 }
 
 /** A node's uses edges as read, with the list they were read from and each edge's first item in it (R15). */
-interface ReadUses extends ReadEdges<UsesEdge> {
+interface ReadUses extends ReadEdges<UsesEdge, NodeV | EntityV> {
   readonly list: readonly Val[];
   readonly items: number[];
 }
 
 /** A node's uses edges, one per target with its ports in first-use order; a tbd it uses joins its placeholder (R4). */
 async function usesOf(context: Context, node: NodeV, placeholders: Map<PlaceholderV, Placeholder>): Promise<ReadUses> {
-  const ports = new Map<NodeV, { port: string[]; item: number }>();
+  const ports = new Map<NodeV | EntityV, { port: string[]; item: number }>();
   const list = await edgeList(context, node, "uses");
   for (const [item, ref] of list.entries()) {
     if (ref instanceof PlaceholderV) {
@@ -427,6 +492,13 @@ async function usesOf(context: Context, node: NodeV, placeholders: Map<Placehold
       if (!placeholder.users.includes(node.id)) placeholder.users.push(node.id);
       continue;
     }
+    // R18: an entity's data port: the edge goes to the entity, its port data.
+    if (ref instanceof DataPortV) {
+      const used = ports.get(ref.entity) ?? { port: [], item };
+      if (!used.port.includes("data")) used.port.push("data");
+      ports.set(ref.entity, used);
+      continue;
+    }
     // An inherited port is the implementor's: the edge goes to it, under the contract's port name.
     const target = ref instanceof PortV ? ref.node : ref instanceof InheritedV ? ref.node : undefined;
     const port = ref instanceof PortV ? ref : ref instanceof InheritedV ? ref.port : undefined;
@@ -438,7 +510,7 @@ async function usesOf(context: Context, node: NodeV, placeholders: Map<Placehold
       throw failAt(
         context,
         node,
-        ".uses lists a value that is not a port reference; list other nodes' ports, e.g. uses: () => [A.run]",
+        ".uses lists a value that is not a port reference; list other nodes' ports and entities' data ports, e.g. uses: () => [A.run, Order.data]",
       );
     }
     const used = ports.get(target) ?? { port: [], item };
@@ -508,7 +580,7 @@ async function specOf(
       ([name, port]) =>
         ({
           name,
-          ...(plain(context.reader, port, node.at, `${nodeName(context, node)}.ports.${name}`) as object),
+          ...(portData(context.reader, port, node.at, `${nodeName(context, node)}.ports.${name}`) as object),
         }) as Port,
     );
   }
@@ -519,19 +591,123 @@ async function specOf(
   return { spec, uses, implements: contracts };
 }
 
+/**
+ * R17: a port definition as plain data, its shapes (Shapes.SHAPE_KEYS: input, output, each error, payload) read as the
+ * node spec's `Shape`. An errors field that is no list is left to plain, which keeps it as written for check.
+ */
+function portData(reader: Reader, port: Rec, where: At, path: string): unknown {
+  const at = (key: string) => reader.propertyAt(port, key) ?? where;
+  const rest: Record<string, Val> = { ...port };
+  const shapes: Record<string, unknown> = {};
+  for (const key of SHAPE_KEYS) {
+    const value = port[key];
+    if (value === undefined || (key === "errors" && !Array.isArray(value))) continue;
+    shapes[key] =
+      Array.isArray(value) && key === "errors"
+        ? value.map((error, index) =>
+            shape(reader, error, reader.itemAt(value, index) ?? at(key), `${path}.${key}[${index}]`),
+          )
+        : shape(reader, value, at(key), `${path}.${key}`);
+    delete rest[key];
+  }
+  return { ...(plain(reader, rest, where, path) as object), ...shapes };
+}
+
+/** R16, R17: an entity's EntitySpec: its static fields as plain data, its fields read as shapes. */
+async function entitySpecOf(context: Context, { entity, parent }: PlacedEntity): Promise<EntitySpec> {
+  const name = nodeName(context, entity);
+  const { id, ...rest } = entity.def;
+  const fields = await lazily(context, entity, "fields", () => context.reader.fieldsOf(entity));
+  if (fields === undefined) {
+    throw failAt(context, entity, '.fields does not return an object; return one, e.g. .fields(() => ({ id: "..." }))');
+  }
+  return {
+    id,
+    name,
+    parent: parent ? parent.id : null,
+    ...(plain(context.reader, rest, entity.at, name) as Omit<EntitySpec, "id" | "name" | "parent" | "fields">),
+    fields: Object.entries(fields).map(([field, value]) => ({
+      name: field,
+      shape: shape(
+        context.reader,
+        value,
+        context.reader.propertyAt(fields, field) ?? entity.at,
+        `${name}.fields.${field}`,
+      ),
+    })),
+  } as EntitySpec;
+}
+
+/** Where an entity's what, why and fields were written in `file`, by line. */
+async function entityPlaces(context: Context, entity: EntityV, file: string): Promise<EntityPlaces> {
+  const { reader } = context;
+  const fields = (await reader.fieldsOf(entity)) ?? {};
+  return {
+    ...whatWhyPlaces(reader, entity.def, file),
+    fields: Object.keys(fields).map((field) => lineIn(file, reader.propertyAt(fields, field))),
+  };
+}
+
+/** A place's line when it was written in `file`, else undefined: what every place of a spec item is. */
+function lineIn(file: string, at: At | undefined): number | undefined {
+  return at?.file === file ? at.line : undefined;
+}
+
+/** Where a node's or entity's what and why were written in `file`, each left out when written elsewhere (R15, R16). */
+function whatWhyPlaces(reader: Reader, def: Rec, file: string): { what?: number; why?: number } {
+  const what = lineIn(file, reader.propertyAt(def, "what"));
+  const why = lineIn(file, reader.propertyAt(def, "why"));
+  return { ...(what === undefined ? {} : { what }), ...(why === undefined ? {} : { why }) };
+}
+
+/**
+ * R16: the placed entities as loaded, in walk order, each under its parent's position (null at the top level) with its
+ * path as a node's (NodePath), its EntitySpec, file, and where its items were written when that file holds its call;
+ * with each node's entity children and the top-level entities as positions.
+ */
+async function placeEntities(
+  context: Context,
+  placedEntities: readonly PlacedEntity[],
+  position: ReadonlyMap<NodeV, number>,
+  paths: readonly string[],
+): Promise<{ entities: LoadedEntity[]; topEntities: number[]; entityChildren: number[][] }> {
+  const { reader } = context;
+  const topEntities: number[] = [];
+  const entityChildren = paths.map((): number[] => []);
+  const entities: LoadedEntity[] = [];
+  for (const [at, entry] of placedEntities.entries()) {
+    const parent = entry.parent === null ? null : (position.get(entry.parent) ?? null);
+    (parent === null ? topEntities : (entityChildren[parent] ?? [])).push(at);
+    const file = fileOf(context, entry.entity);
+    entities.push({
+      kind: "entity",
+      index: at,
+      spec: await entitySpecOf(context, entry),
+      parent,
+      path: joinPath(parent === null ? undefined : paths[parent], nodeName(context, entry.entity)),
+      file,
+      ...(entry.entity.at.file === file
+        ? {
+            line: entry.entity.at.line,
+            source: reader.sourcePlaces(entry.entity.def, "source", file),
+            places: await entityPlaces(context, entry.entity, file),
+          }
+        : {}),
+    });
+  }
+  return { entities, topEntities, entityChildren };
+}
+
 /** R15: where each of a node's spec items was written in `file`, by line, in the NodeSpec's order. */
 function specPlaces(reader: Reader, { spec, uses }: ReadNode, def: Rec, file: string): SpecPlaces {
-  const line = (at: At | undefined) => (at?.file === file ? at.line : undefined);
+  const line = (at: At | undefined) => lineIn(file, at);
   const items = (key: string) => {
     const list = def[key];
     return Array.isArray(list) ? list.map((_item, index) => line(reader.itemIn(list, index, file))) : [];
   };
   const ports = def.ports;
-  const what = line(reader.propertyAt(def, "what"));
-  const why = line(reader.propertyAt(def, "why"));
   return {
-    ...(what === undefined ? {} : { what }),
-    ...(why === undefined ? {} : { why }),
+    ...whatWhyPlaces(reader, def, file),
     ports: (spec.ports ?? []).map((port) =>
       ports !== null && typeof ports === "object" && !Array.isArray(ports)
         ? line(reader.propertyAt(ports as Rec, port.name))
@@ -544,16 +720,17 @@ function specPlaces(reader: Reader, { spec, uses }: ReadNode, def: Rec, file: st
   };
 }
 
-/** R8: exported but never reached, in sorted file order, each once. */
-function orphansOf(context: Context, modules: Modules, reached: ReadonlySet<NodeV>): Orphan[] {
+/** R8: exported but never reached, in sorted file order, each once; nodes and entities alike. */
+function orphansOf(context: Context, modules: Modules, reached: ReadonlySet<NodeV | EntityV>): Orphan[] {
   const orphans: Orphan[] = [];
-  const orphaned = new Set<NodeV>();
+  const orphaned = new Set<NodeV | EntityV>();
   for (const [, exports] of modules) {
     for (const [, value] of exports) {
-      if (!(value instanceof NodeV) || reached.has(value) || orphaned.has(value)) continue;
+      if (!(value instanceof NodeV || value instanceof EntityV) || reached.has(value) || orphaned.has(value)) continue;
       orphaned.add(value);
       const file = fileOf(context, value);
       orphans.push({
+        kind: value instanceof EntityV ? "entity" : "node",
         id: value.id,
         name: nodeName(context, value),
         file,
@@ -575,11 +752,14 @@ async function worldOf(
   const context: Context = {
     reader,
     worldFile,
-    nodeNames: namesOf(modules, (value): value is NodeV => value instanceof NodeV),
+    nodeNames: namesOf(
+      modules,
+      (value): value is NodeV | EntityV => value instanceof NodeV || value instanceof EntityV,
+    ),
     placeholderNames: namesOf(modules, (value): value is PlaceholderV => value instanceof PlaceholderV),
   };
   const world = worldIn(reader, modules, worldFile);
-  const { placed, listings } = await walk(context, world);
+  const { placed, placedEntities, listings } = await walk(context, world);
 
   // R10: parents by position, so duplicate ids cannot misplace a node; children and paths from them.
   const position = new Map(placed.map(({ node }, at) => [node, at]));
@@ -593,20 +773,34 @@ async function worldOf(
     (parent === null ? top : (children[parent] ?? [])).push(at);
   });
 
+  // R16: entities under their parent node, after it in walk order; paths as a node's.
+  const entityPosition = new Map(placedEntities.map(({ entity }, at) => [entity, at]));
+  const { entities, topEntities, entityChildren } = await placeEntities(context, placedEntities, position, paths);
+
   const placeholders = new Map<PlaceholderV, Placeholder>();
   const nodes: LoadedNode[] = [];
   // R14: edge targets by reference, as parents are, so a duplicate id never points elsewhere.
   const positionOf = (target: NodeV) => position.get(target) ?? null;
+  const useTarget = (target: NodeV | EntityV): UseTarget => {
+    if (target instanceof EntityV) {
+      const at = entityPosition.get(target);
+      return at === undefined ? null : { entity: at };
+    }
+    const at = position.get(target);
+    return at === undefined ? null : { node: at };
+  };
   for (const [at, entry] of placed.entries()) {
     // R9: the defining file, and the node() call's place and where its source was written, when that file holds it.
     const file = fileOf(context, entry.node);
     const read = await specOf(context, entry, placeholders);
     nodes.push({
+      kind: "node",
       index: at,
       spec: read.spec,
       parent: parents[at] ?? null,
       children: children[at] ?? [],
-      uses: read.uses.targets.map(positionOf),
+      entities: entityChildren[at] ?? [],
+      uses: read.uses.targets.map(useTarget),
       contracts: read.implements.targets.map(positionOf),
       path: paths[at] ?? "",
       file,
@@ -622,12 +816,15 @@ async function worldOf(
 
   // Every node is read whole, also an orphan: its edges, and a dome's ports with their check, so a broken node is a
   // load error whether or not the world lists it.
-  const reached = new Set(position.keys());
+  const reached = new Set<NodeV | EntityV>([...position.keys(), ...entityPosition.keys()]);
   for (const node of reader.nodes()) {
     if (reached.has(node)) continue;
     await edgeList(context, node, "uses");
     await edgeList(context, node, "implements");
     if (node.def.ports !== undefined) await lazily(context, node, "ports", () => reader.portsOf(node));
+  }
+  for (const entity of reader.entities()) {
+    if (!reached.has(entity)) await entitySpecOf(context, { entity, parent: null });
   }
 
   return {
@@ -642,6 +839,8 @@ async function worldOf(
     sourcePlaces: reader.sourcePlaces(world.def, "source", world.at.file),
     nodes,
     top,
+    entities,
+    topEntities,
     placeholders: [...placeholders.values()],
     listings,
     orphans: orphansOf(context, modules, reached),

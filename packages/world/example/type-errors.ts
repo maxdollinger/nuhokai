@@ -4,7 +4,7 @@
  * fails, because an unused `@ts-expect-error` is itself an error. Each
  * directive sits on the line of the offending element.
  */
-import { defineWorld, inherited, type NodeDef, node, type PortsDef, tbd } from "../src/index.ts";
+import { defineWorld, entity, inherited, type NodeDef, node, type PortsDef, tbd } from "../src/index.ts";
 import { AuditLog, notifyCustomer, Orders, Postgres, Shop, Stock } from "./index.ts";
 
 const base: Pick<NodeDef, "id" | "what" | "source"> & { readonly why: string } = {
@@ -111,7 +111,7 @@ export const emptyChildren = node({
 export const stringChild = node({
   ...base,
   children: [
-    // @ts-expect-error a child is a node reference, not a string: list the node's const, e.g. children: [Orders]
+    // @ts-expect-error a child is a node or entity reference, not a string: list its const, e.g. children: [Orders]
     "cmd",
   ],
 }).edges({});
@@ -127,7 +127,7 @@ export const draftChild = node({
 export const portChild = node({
   ...base,
   children: [
-    // @ts-expect-error a child is a node, not a port
+    // @ts-expect-error a child is a node or an entity, not a port
     Cmd.run,
   ],
 }).edges({});
@@ -470,7 +470,7 @@ export const stringInWorld = defineWorld({
   name: "w",
   source: [],
   children: [
-    // @ts-expect-error a child is a node reference, not a string: list the node's const, e.g. children: [Orders]
+    // @ts-expect-error a child is a node or entity reference, not a string: list its const, e.g. children: [Orders]
     "shop",
   ],
 });
@@ -500,7 +500,7 @@ export const portInWorld = defineWorld({
   name: "w",
   source: [],
   children: [
-    // @ts-expect-error a child is a node, not a port
+    // @ts-expect-error a child is a node or an entity, not a port
     Orders.place,
   ],
 });
@@ -564,3 +564,141 @@ export const externalWithoutWhy = node({
 
 // @ts-expect-error every node needs a what
 export const missingWhat = node({ id: "01a16dd2-bc47-74bf-84dd-c156e496d9f3", why: "Type test", source: [] }).edges({});
+
+// ─── Entities ────────────────────────────────────────────────────────────
+
+const entityBase = { what: "Type test", why: "Type test", source: [] } as const;
+
+// Two entities referencing each other in one file, the later one first: no annotation needed.
+export const Basket = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9e1" }).fields(() => ({
+  owner: Buyer,
+  lines: ["one or more products", Buyer],
+  total: "gross",
+}));
+export const Buyer = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9e2" }).fields(() => ({
+  basket: Basket,
+}));
+export const Empty = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9e3" }).fields(() => ({}));
+
+// Shapes name entities; a node using an entity's data port works with it directly.
+export const Checkout = node({
+  ...base,
+  id: "01a16dd2-bc47-74bf-84dd-c156e496d9e4",
+  ports: {
+    pay: { kind: "call", purpose: "Pay", input: [Basket, "and a card"], output: "receipt", errors: [Buyer, "x"] },
+    paid: { kind: "event", purpose: "Paid", payload: Basket },
+  },
+}).edges({ uses: () => [Basket.data, Buyer.ports.data] });
+
+// A dome holds entities like nodes, and exposes an entity child's data port.
+export const Baskets = node({
+  ...base,
+  id: "01a16dd2-bc47-74bf-84dd-c156e496d9e5",
+  children: [Basket, Buyer, Checkout],
+  ports: { pay: Checkout.pay, baskets: Basket.data },
+}).edges({});
+export const usesExposedData = node(base).edges({ uses: () => [Baskets.baskets, Baskets.pay] });
+// A dome of entities only.
+export const Model = node({ ...base, children: [Empty] }).edges({});
+export const worldWithEntity = defineWorld({ id: "w", name: "w", source: [], children: [Baskets, Model, Empty] });
+
+// @ts-expect-error an entity needs a why
+export const entityWithoutWhy = entity({
+  id: "01a16dd2-bc47-74bf-84dd-c156e496d9e6",
+  what: "x",
+  source: [],
+}).fields(() => ({}));
+
+export const entityFlag = entity({
+  ...entityBase,
+  id: "01a16dd2-bc47-74bf-84dd-c156e496d9e7",
+  // @ts-expect-error an entity is never external
+  external: true,
+}).fields(() => ({}));
+
+export const dollarField = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9e8" }).fields(() => ({
+  // @ts-expect-error `$`-names are reserved
+  $x: "x",
+}));
+
+export const nodeInField = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9e9" }).fields(() => ({
+  // @ts-expect-error a field is a shape: prose and entities, not nodes
+  x: Stock,
+}));
+
+export const portInShape = node({
+  ...base,
+  ports: {
+    // @ts-expect-error a shape names entities, not ports
+    p: { kind: "call", purpose: "p", input: [Basket.data] },
+  },
+}).edges({});
+
+export const nodeInShape = node({
+  ...base,
+  ports: {
+    // @ts-expect-error a shape names entities, not nodes
+    p: { kind: "event", purpose: "p", payload: Stock },
+  },
+}).edges({});
+
+export const draftInShape = node({
+  ...base,
+  ports: {
+    // @ts-expect-error an entity draft is not an entity
+    p: { kind: "event", purpose: "p", payload: entity({ ...entityBase, id: "d" }) },
+  },
+}).edges({});
+
+export const authoredDataPort = node({
+  ...base,
+  ports: {
+    // @ts-expect-error data ports are an entity's own, never authored
+    d: { kind: "data", purpose: "d" },
+  },
+}).edges({});
+
+export const entityDraftChild = node({
+  ...base,
+  children: [
+    // @ts-expect-error an entity draft is not an entity until .fields() is called
+    entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9ea" }),
+  ],
+}).edges({});
+
+export const dataPortChild = node({
+  ...base,
+  children: [
+    // @ts-expect-error a child is a node or an entity, not a port
+    Basket.data,
+  ],
+}).edges({});
+
+export const foreignDataPort = node({
+  ...base,
+  children: [Empty],
+  ports: {
+    // @ts-expect-error Basket is not one of this dome's direct children
+    b: Basket.data,
+  },
+}).edges({});
+
+export const entityInUses = node(base).edges({
+  // @ts-expect-error uses lists ports: an entity's port is `data`
+  uses: () => [Basket],
+});
+
+export const entityHasNoEdges = entity({ ...entityBase, id: "01a16dd2-bc47-74bf-84dd-c156e496d9eb" })
+  // @ts-expect-error an entity has fields, not edges
+  .edges({});
+
+// @ts-expect-error an entity is not a contract
+export const implementsEntity = node({ ...base, implements: () => [Basket] }).edges({});
+
+export const forgedEntity = node({
+  ...base,
+  ports: {
+    // @ts-expect-error look-alike objects lack the brand
+    p: { kind: "event", purpose: "p", payload: { $ref: "entity", data: Basket.data, ports: Basket.ports } },
+  },
+}).edges({});

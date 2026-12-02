@@ -1,5 +1,6 @@
 import { inherited, node } from "../src/index.ts";
 import { AuditLog } from "./audit-log.ts";
+import { Order, OrderLine } from "./order.ts";
 import { Orders } from "./orders.ts";
 import { Stock } from "./stock.ts";
 
@@ -12,9 +13,11 @@ export const Shop = node({
   what: "The shop backend: takes orders and manages stock for customers.",
   why: "One boundary around everything a customer interacts with.",
   source: [],
-  children: [Orders, Stock],
+  children: [Orders, Stock, Order, OrderLine],
   ports: {
     placeOrder: Orders.place,
     orderHistory: inherited(Orders, AuditLog.history),
+    // Order is private to Shop; exposing its data port makes it public.
+    orders: Order.data,
   },
 }).edges({});

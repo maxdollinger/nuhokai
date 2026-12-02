@@ -12,19 +12,19 @@ export const SpecCheck = node({
   requirements: [
     {
       id: "R1",
-      text: "Every id is unique in the world, the world's own id included. A node listed in two places is a violation at the second listing, naming both places with their file:line, the node in the node part only. Every other rule skips nodes whose id is duplicated.",
+      text: "Every id is unique in the world, across nodes and entities, the world's own id included. A node or entity listed in two places is a violation at the second listing, naming both places with their file:line, the node in the node part only. Every other rule skips nodes whose id is duplicated.",
     },
     {
       id: "R2",
-      text: "Judges only nodes reachable from the world. An exported node that is not is a warning at its node() call, never an error.",
+      text: "Judges only nodes and entities reachable from the world. An exported node or entity that is not is a warning at its node() or entity() call, never an error.",
     },
     {
       id: "R3",
-      text: "A uses edge targets a port of a sibling or of an ancestor's sibling, the top level included, never a node inside one. Any other target is a violation naming the edge.",
+      text: "A uses edge targets a port of a sibling or of an ancestor's sibling, the top level included, never a node inside one; an entity's data port likewise. Any other target is a violation naming the edge.",
     },
     {
       id: "R4",
-      text: "Node names are unique among siblings, the top level included. A node's name in diagnostics is its path from the world, Check/SpecCheck. A clash is a violation naming both files.",
+      text: "Node and entity names are unique among siblings, nodes and entities together, the top level included. A node's name in diagnostics is its path from the world, Check/SpecCheck. A clash is a violation naming both files.",
     },
     {
       id: "R5",
@@ -53,10 +53,34 @@ export const SpecCheck = node({
     },
     {
       id: "R12",
-      text: "Every node says what it does and, unless external, why it exists: a blank what or why is an error, an external's why too. A missing what, or a missing why on a node that is not external, is tsc's, re-checked by R5.",
+      text: "Every node says what it does and, unless external, why it exists: a blank what or why is an error, an external's why too. A missing what, or a missing why on a node that is not external, is tsc's, re-checked by R5. Every entity says both, never blank.",
+    },
+    {
+      id: "R13",
+      text: "A node names an entity in a port shape only if the entity is in its uses scope (a sibling of it or of an ancestor), or a port it uses passes it (an entity's in-scope data port, a dome port exposing one, or a port whose shape names it) or it inherits one from a contract that does; an entity's fields name only entities in the entity's own scope. Naming an entity the world does not reach, or one out of sight, is an error at the port or field; naming a deprecated one is a warning there (R9's rules on who is warned).",
+    },
+    {
+      id: "R14",
+      text: "An entity's field names are not empty and not __proto__, an error at the field; one starting with $ is tsc's, re-checked like R5. An entity's source follows R6 and R10, but owns no files under R7: its definition often lies in the source of the node working with it.",
     },
   ],
   testCases: [
+    {
+      text: "Shop holds Order and Keeper: Outside using Order.data or naming Order in a shape → two errors; through Shop.orders or Shop.place, whose shape names Order → none.",
+      demonstrates: ["R3", "R13"],
+    },
+    {
+      text: "An entity's field naming an entity inside another dome, or one the world does not reach → errors at the field; the unreached entity a warning.",
+      demonstrates: ["R2", "R13"],
+    },
+    {
+      text: "An entity with a node's id, blank what and why, fields named '' and __proto__, and a node and an entity named alike under one dome → errors.",
+      demonstrates: ["R1", "R4", "R12", "R14"],
+    },
+    {
+      text: "A deprecated entity: a use of a dome port exposing it and a shape naming it → warnings; an entity's missing and outside source entries → errors.",
+      demonstrates: ["R9", "R14"],
+    },
     {
       text: "what: '  ' → error at the node; why: '' on an external → error; an external without why → none; a node whose external flag is a const typed boolean false, without why → error.",
       demonstrates: ["R12"],

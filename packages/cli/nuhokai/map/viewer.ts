@@ -80,8 +80,16 @@ export const Viewer = node({
       id: "R18",
       text: "Cones, a button, off at first, remembered per browser: off, a hovered or selected tower lights its direct neighbours and the lanes to them; on, everything it depends on and everything that depends on it, by calls and events, fading with each hop, the lanes between them red toward what it depends on and blue from what depends on it. A hovered or selected tower shows a card in place of its name: its level, what is inside, and both counts, direct and in all, each with its mark from the ground.",
     },
+    {
+      id: "R19",
+      text: "Entities: a scope's entities are flat slabs on the level rings, below the nodes working with them (a data lane counts as a call for levels), with a dot per node using them; an entity outside the scope is at the outer edge, one inside an island is that island. A use of an entity's data port, or of a dome port exposing one, is a data lane in its own colour; a dome's data port enters at its entity. A slab's panel shows its what, why, fields, the nodes using it (directly or via a dome port) and the ports passing it; a node's panel names the entities each port passes. Search finds entities after nodes.",
+    },
   ],
   testCases: [
+    {
+      text: "scene.js under bun, example world: inside Shop, Order and OrderLine are level-0 slabs with data lanes from Orders and the entry for orders; Order's panel lists its fields, Orders as user and the ports passing it; a node using a dome's data port draws a data lane to the dome and counts as the entity's user; search ranks entities after nodes.",
+      demonstrates: ["R19"],
+    },
     {
       text: "scene.js under bun, example world: on top, the Postgres lane starts at Stock inside Shop, AuditLog's implements lanes at nodes inside Shop.",
       demonstrates: ["R3"],

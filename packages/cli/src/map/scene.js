@@ -1,13 +1,13 @@
 /**
  * The map's scene: what the viewer draws for each scope, computed from the
- * loaded world ({ id, name, source, nodes, placeholders } of LoadWorld's answer). No imports, no
+ * loaded world ({ id, name, source, nodes, entities, placeholders } of LoadWorld's answer). No imports, no
  * DOM and no three.js: MapFile inlines this module into the page, and the bun
  * tests import it. Types: scene.d.ts.
  *
  * A scope is the top level (the world, which has no node of its own) or one
- * dome. Its islands are its direct children; everything else in it sits at the
- * outer edge: externals by externalType, nodes outside the dome, tbd holes and
- * the dome's own ports as entries. An edge or hole whose user sits deeper is
+ * dome. Its islands are its direct children, its entities flat slabs among them;
+ * everything else in it sits at the outer edge: externals by externalType, nodes
+ * and entities outside the dome, tbd holes and the dome's own ports as entries. An edge or hole whose user sits deeper is
  * drawn from the island that contains the user.
  *
  * `search` finds nodes, ports and holes across all scopes; `lightsFor` says
@@ -45,7 +45,22 @@ export function mapScene(world) {
   parents.forEach((parent, index) => {
     children.get(parent).push(index);
   });
-  return { world, nodes, parents, children, byId, complexity: complexityOf(world, nodes, children, byId) };
+  // Entities: each under the first node with its parent's id; their own children lists per scope.
+  const entities = world.entities;
+  const entityById = new Map();
+  entities.forEach((entity, index) => {
+    if (!entityById.has(entity.id)) entityById.set(entity.id, index);
+  });
+  const entityParents = entities.map((entity) => (entity.parent === null ? null : (byId.get(entity.parent) ?? null)));
+  const entityChildren = new Map([[null, []]]);
+  nodes.forEach((_, index) => {
+    entityChildren.set(index, []);
+  });
+  entityParents.forEach((parent, index) => {
+    entityChildren.get(parent).push(index);
+  });
+  const scene = { world, nodes, parents, children, byId, entities, entityById, entityParents, entityChildren };
+  return { ...scene, complexity: complexityOf(scene) };
 }
 
 /** A node's deprecation note when it says something, else null: the map draws unchecked worlds too. */
@@ -67,17 +82,19 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
  * the nodes inside it. A dome is thus judged as one component at its own level: an edge between two nodes inside it
  * does not count. An external has none (null): it is not ours to build.
  */
-function complexityOf(world, nodes, children, byId) {
+function complexityOf({ world, nodes, children, byId, entityById, entityParents }) {
   const inside = (index) => children.get(index).flatMap((child) => [child, ...inside(child)]);
   return nodes.map((node, index) => {
     if (node.external) return null;
     const members = [index, ...inside(index)];
     const within = new Set(members);
     const ids = new Set(members.map((member) => nodes[member].id));
+    // An entity inside the node is part of it: using its data port is no use outside.
+    const target = (id) => (byId.has(id) ? byId.get(id) : entityParents[entityById.get(id)]);
     const used = new Set();
     for (const member of members) {
       for (const edge of listOf(nodes[member].edges)) {
-        if (edge.kind !== "uses" || within.has(byId.get(edge.to))) continue;
+        if (edge.kind !== "uses" || within.has(target(edge.to))) continue;
         for (const port of listOf(edge.port)) used.add(`${edge.to} ${port}`);
       }
     }
@@ -121,6 +138,38 @@ function childIn(scene, index, scope) {
   return undefined;
 }
 
+// Shapes: a mirror of src/shared/shapes.ts (Shapes R1, R2), which this module cannot import, as the page inlines it.
+// A scene test holds the two to the same answers on the example world.
+
+/** A port's fields that hold shapes, as shapes.ts's SHAPE_KEYS; `errors` holds a list of them. */
+const SHAPE_KEYS = ["input", "output", "errors", "payload"];
+
+/** A shape in words, its entities by name: `["one or more", { entity }]` → `one or more OrderLine` (shapeWords). */
+export function shapeText(scene, shape) {
+  if (typeof shape === "string") return shape;
+  return listOf(shape)
+    .map((part) => {
+      if (typeof part === "string") return part;
+      const id = String(part !== null && typeof part === "object" ? part.entity : undefined);
+      return scene.entities[scene.entityById.get(id)]?.name ?? id;
+    })
+    .join(" ");
+}
+
+/** The entity ids a port's shapes name, each once, in order (entityIdsOfPort). */
+export function entitiesNamedBy(port) {
+  const shapes = SHAPE_KEYS.flatMap((key) => (key === "errors" ? listOf(port?.errors) : [port?.[key]]));
+  const ids = [];
+  for (const shape of shapes) {
+    for (const part of listOf(shape)) {
+      if (part && typeof part === "object" && typeof part.entity === "string" && !ids.includes(part.entity)) {
+        ids.push(part.entity);
+      }
+    }
+  }
+  return ids;
+}
+
 /** The kind of a port a node declares or inherits from a contract it implements; unknown ports count as calls. */
 function portKind(scene, index, name) {
   const node = scene.nodes[index];
@@ -160,6 +209,27 @@ export function scopeView(scene, scope) {
   const lanes = new Map();
   const air = new Map();
 
+  /**
+   * Viewer R19: an entity is a slab among the islands when the scope holds it, else the island holding it, else at the
+   * outer edge.
+   */
+  const entityItem = (index) => {
+    const parent = scene.entityParents[index];
+    if (parent !== scope) {
+      const child = parent === null ? undefined : childIn(scene, parent, scope);
+      if (child !== undefined) return nodeItem(child, true);
+    }
+    const key = `entity:${index}`;
+    if (items.has(key)) return key;
+    const entity = scene.entities[index];
+    if (parent === scope) {
+      items.set(key, { key, kind: "entity", node: null, entity: index, name: entity.name, side: 0, level: 0 });
+    } else {
+      items.set(key, { key, kind: "outside", node: null, entity: index, name: entity.name, side: 1, ports: [] });
+    }
+    return key;
+  };
+
   const nodeItem = (index, inside) => {
     const key = `node:${index}`;
     if (items.has(key)) return key;
@@ -168,7 +238,8 @@ export function scopeView(scene, scope) {
       const { look, side } = EXTERNAL_LOOKS[node.externalType] ?? EXTERNAL_LOOKS.api;
       items.set(key, { key, kind: "external", node: index, name: node.name, side, look, ports: [] });
     } else if (inside) {
-      const parts = scene.children.get(index).length;
+      // A dome's parts: its nodes and its entities; a node holding only entities is a dome too.
+      const parts = scene.children.get(index).length + scene.entityChildren.get(index).length;
       items.set(key, {
         key,
         kind: "island",
@@ -183,7 +254,7 @@ export function scopeView(scene, scope) {
         level: 0,
       });
     } else {
-      items.set(key, { key, kind: "outside", node: index, name: node.name, side: 1, ports: [] });
+      items.set(key, { key, kind: "outside", node: index, entity: null, name: node.name, side: 1, ports: [] });
     }
     return key;
   };
@@ -194,12 +265,15 @@ export function scopeView(scene, scope) {
     return child === undefined ? nodeItem(index, false) : nodeItem(child, true);
   };
 
-  /** An edge target: a node of the world, or an id nothing in the world has. */
+  /** An edge target: a node of the world, an entity, or an id nothing in the world has. */
   const targetOf = (id) => {
     const index = scene.byId.get(id);
     if (index !== undefined) return { key: itemOf(index), index };
+    const entity = scene.entityById.get(id);
+    if (entity !== undefined) return { key: entityItem(entity), index: undefined, entity };
     const key = `missing:${id}`;
-    if (!items.has(key)) items.set(key, { key, kind: "outside", node: null, name: id, side: 1, ports: [] });
+    if (!items.has(key))
+      items.set(key, { key, kind: "outside", node: null, entity: null, name: id, side: 1, ports: [] });
     return { key, index: undefined };
   };
 
@@ -224,6 +298,7 @@ export function scopeView(scene, scope) {
   };
 
   for (const index of scene.children.get(scope)) nodeItem(index, true);
+  for (const index of scene.entityChildren.get(scope)) entityItem(index);
 
   scene.nodes.forEach((node, index) => {
     if (childIn(scene, index, scope) === undefined) return;
@@ -239,13 +314,23 @@ export function scopeView(scene, scope) {
       // A port of a node deeper inside the target island is named with its node.
       const deeper = target.index !== undefined && items.get(target.key).node !== target.index;
       const label = (port) => (deeper ? `${scene.nodes[target.index].name}.${port}` : port);
+      // Viewer R19: an entity's one port, or a dome port exposing one, is a data lane: the node works with the data.
+      if (target.entity !== undefined) {
+        const name = scene.entities[target.entity].name;
+        const shown = items.get(target.key).kind === "island" ? [`${name}.data`] : ["data"];
+        lane(from, target.key, "data", shown, inner);
+        notePorts(target.key, shown);
+        continue;
+      }
       const kindOf = (port) => (target.index === undefined ? "call" : portKind(scene, target.index, port));
       const calls = edge.port.filter((port) => kindOf(port) === "call").map(label);
       const events = edge.port.filter((port) => kindOf(port) === "event").map(label);
+      const data = edge.port.filter((port) => kindOf(port) === "data").map(label);
       // Listening to an event is an air route from the publisher; an edge with both kinds is both.
       if (calls.length) lane(from, target.key, "uses", calls, inner);
       if (events.length) route(target.key, from, events, inner);
-      notePorts(target.key, [...calls, ...events]);
+      if (data.length) lane(from, target.key, "data", data, inner);
+      notePorts(target.key, [...calls, ...events, ...data]);
     }
   });
 
@@ -281,9 +366,10 @@ export function scopeView(scene, scope) {
       items.set("entry", { key: "entry", kind: "entry", node: null, name, side: -1, ports: [] });
       for (const port of entries) {
         const child = scene.children.get(scope).find((index) => scene.nodes[index].id === port.delegate.to);
-        if (child === undefined) continue;
+        const entity = scene.entityChildren.get(scope).find((index) => scene.entities[index].id === port.delegate.to);
+        if (child === undefined && entity === undefined) continue;
         notePorts("entry", [port.name]);
-        lane("entry", nodeItem(child, true), "entry", [port.name]);
+        lane("entry", child === undefined ? entityItem(entity) : nodeItem(child, true), "entry", [port.name]);
       }
     }
   }
@@ -309,11 +395,15 @@ export function scopeView(scene, scope) {
   };
 }
 
-/** An island's level is the longest chain of calls it makes to other islands; a cycle adds nothing. */
+/**
+ * An island's level is the longest chain of calls it makes to other islands, its data lanes to entities in the scope
+ * among them, so data lies below the nodes working with it; a cycle adds nothing.
+ */
 function levelIslands(items, lanes) {
   const calls = new Map();
+  const ranked = (key) => items.get(key)?.kind === "island" || items.get(key)?.kind === "entity";
   for (const lane of lanes) {
-    if (lane.kind !== "uses" || items.get(lane.to)?.kind !== "island") continue;
+    if ((lane.kind !== "uses" && lane.kind !== "data") || !ranked(lane.to)) continue;
     calls.set(lane.from, [...(calls.get(lane.from) ?? []), lane.to]);
   }
   const levels = new Map();
@@ -328,7 +418,7 @@ function levelIslands(items, lanes) {
     levels.set(key, value);
     return value;
   };
-  for (const item of items.values()) if (item.kind === "island") item.level = level(item.key);
+  for (const item of items.values()) if (ranked(item.key)) item.level = level(item.key);
 }
 
 /**
@@ -353,12 +443,20 @@ export function detailsOf(scene, index) {
       {
         kind: "ports",
         label: "Ports",
-        rows: (node.ports ?? []).map((port) => ({
-          name: port.name,
-          meta: [port.kind, port.purpose, port.delegate ? `via ${port.delegate.port}` : null]
-            .filter((part) => part)
-            .join(" · "),
-        })),
+        rows: (node.ports ?? []).map((port) => {
+          const named = entitiesNamedBy(port).map((id) => scene.entities[scene.entityById.get(id)]?.name ?? id);
+          return {
+            name: port.name,
+            meta: [
+              port.kind,
+              port.purpose,
+              port.delegate ? `via ${port.delegate.port}` : null,
+              named.length ? `passes ${named.join(", ")}` : null,
+            ]
+              .filter((part) => part)
+              .join(" · "),
+          };
+        }),
       },
       {
         kind: "requirements",
@@ -373,8 +471,86 @@ export function detailsOf(scene, index) {
   };
 }
 
-/** Ties in search: nodes, then nodes ranked up with their port, holes, ports. */
-const KIND_ORDER = { node: 0, promoted: 1, hole: 2, port: 3 };
+/**
+ * The ports that lead to the entity at `index`, as [node position, port name]: src/shared/port-path.ts's walk the
+ * other way round (PortPath R1), from the entity up through each dome port delegating to it; a dome port exposing its data port, and
+ * a dome port exposing that one, up to the top.
+ */
+function dataPortsOf(scene, index) {
+  const leads = [];
+  // Each step is an [id, port] pair a dome port may delegate to; one seen before ends the walk, so a delegate cycle
+  // in an unchecked world (two nodes sharing an id) never loops.
+  const seen = new Set();
+  let front = [[scene.entities[index].id, "data"]];
+  while (front.length) {
+    const next = [];
+    for (const [id, name] of front) {
+      const key = `${id}\u0000${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      scene.nodes.forEach((node, at) => {
+        for (const port of listOf(node.ports)) {
+          if (port.delegate?.to !== id || port.delegate.port !== name) continue;
+          leads.push([at, port.name]);
+          next.push([node.id, port.name]);
+        }
+      });
+    }
+    front = next;
+  }
+  return leads;
+}
+
+/**
+ * Viewer R19: what the click panel shows for the entity at `index`: its deprecation note, what, why, fields, the nodes that use
+ * its data port (directly or through a dome port exposing it), the ports whose shapes name it, and its source.
+ */
+export function entityDetailsOf(scene, index) {
+  const entity = scene.entities[index];
+  const leads = dataPortsOf(scene, index);
+  const users = [];
+  scene.nodes.forEach((node) => {
+    for (const edge of listOf(node.edges)) {
+      if (edge.kind !== "uses") continue;
+      const ports = listOf(edge.port);
+      const direct = edge.to === entity.id && ports.includes("data");
+      const via = leads.find(([at, port]) => scene.nodes[at].id === edge.to && ports.includes(port));
+      if (direct) users.push({ name: node.name, meta: "uses its data port" });
+      else if (via) users.push({ name: node.name, meta: `via ${scene.nodes[via[0]].name}.${via[1]}` });
+    }
+  });
+  const passers = [];
+  scene.nodes.forEach((node) => {
+    for (const port of listOf(node.ports)) {
+      if (port.delegate || !entitiesNamedBy(port).includes(entity.id)) continue;
+      passers.push({
+        name: `${node.name} › ${port.name}`,
+        meta: [port.kind, port.purpose].filter((p) => p).join(" · "),
+      });
+    }
+  });
+  return {
+    name: entity.name,
+    complexity: null,
+    deprecated: deprecationOf(entity),
+    kind: "entity",
+    what: entity.what,
+    why: entity.why ?? null,
+    sections: [
+      {
+        kind: "fields",
+        label: "Fields",
+        rows: listOf(entity.fields).map((field) => ({ name: field.name, meta: shapeText(scene, field.shape) })),
+      },
+      { kind: "users", label: "Used by", rows: users },
+      { kind: "passers", label: "Passed by", rows: passers },
+      { kind: "source", label: "Source", rows: listOf(entity.source) },
+    ],
+  };
+}
+
+/** Ties in search: nodes, then nodes ranked up with their port, entities, holes, ports. */
+const KIND_ORDER = { node: 0, promoted: 1, entity: 2, hole: 3, port: 4 };
 /** Subsequence matches need this many query characters: shorter ones match nearly anything. */
 const SUBSEQUENCE_FROM = 3;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
@@ -507,7 +683,7 @@ export function search(scene, query) {
   const ownerQ = parts && queryOf(parts[1]);
   const portQ = parts && queryOf(parts[2]);
   const found = [];
-  const add = (kind, label, match, scope, key, node, port) => {
+  const add = (kind, label, match, scope, key, node, port, entity = null) => {
     if (!match) return;
     found.push({
       rank: match.tier,
@@ -522,12 +698,17 @@ export function search(scene, query) {
         path: pathTo(scene, scope),
         key,
         node,
+        entity,
         port,
       },
     });
   };
   scene.nodes.forEach((node, index) => {
     add("node", node.name, matchText(node.name, q, false), scene.parents[index], `node:${index}`, index, null);
+  });
+  scene.entities.forEach((entity, index) => {
+    const scope = scene.entityParents[index];
+    add("entity", entity.name, matchText(entity.name, q, false), scope, `entity:${index}`, null, null, index);
   });
   scene.world.placeholders.forEach((placeholder, index) => {
     const home = holeHome(scene, placeholder);
@@ -591,8 +772,10 @@ export function lightsFor(scene, view, hits) {
   const drawn = new Set(view.items.map((item) => item.key));
   const standIn = (hit) => {
     if (drawn.has(hit.key)) return hit.key;
-    if (hit.node === null) return undefined;
-    const child = childIn(scene, hit.node, view.scope);
+    // An entity not drawn here stands in the island holding its parent.
+    const node = hit.entity === null ? hit.node : scene.entityParents[hit.entity];
+    if (node === null) return undefined;
+    const child = childIn(scene, node, view.scope);
     if (child !== undefined) return `node:${child}`;
     // The open dome is not drawn in itself; its ports stand at the edge as the entry.
     return hit.node === view.scope && drawn.has("entry") ? "entry" : undefined;
@@ -715,7 +898,7 @@ export const RING_GAP = 0.5;
  * Deterministic: the same view, seeds and fixed angles give the same layout.
  */
 export function mountainLayout(view, { foot, seed, fixed = new Map(), gap = RING_GAP, step = 3.7 }) {
-  const islands = view.items.filter((item) => item.kind === "island");
+  const islands = view.items.filter((item) => item.kind === "island" || item.kind === "entity");
   const maxLevel = islands.reduce((max, item) => Math.max(max, item.level), 0);
   const neighbours = new Map();
   for (const lane of view.lanes) {

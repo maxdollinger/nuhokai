@@ -1,5 +1,6 @@
 import { node } from "../src/index.ts";
 import { notifyCustomer } from "./holes.ts";
+import { OrderLine } from "./order.ts";
 import { Orders } from "./orders.ts";
 import { Postgres } from "./postgres.ts";
 
@@ -9,7 +10,12 @@ export const Stock = node({
   why: "So Orders never oversells. Knows nothing of prices or orders themselves.",
   source: [],
   ports: {
-    reserve: { kind: "call", purpose: "Reserve items for an order", input: "order id and lines", errors: ["short"] },
+    reserve: {
+      kind: "call",
+      purpose: "Reserve items for an order",
+      input: ["order id and its", OrderLine, "list"],
+      errors: ["short"],
+    },
   },
 }).edges({
   // Orders and Stock use each other (A <-> B cycle); no annotation needed.

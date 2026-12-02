@@ -116,7 +116,7 @@ export const Odd = node({ id: "a5", what: "p", why: "p", source: [], ports: {}, 
   });
   expect(await typeCheck(root)).toEqual([
     "error: nuhokai/a.ts:3: a draft is not a node: call .edges(), also with {}",
-    "error: nuhokai/a.ts:4: a child is a node reference, not a string: list the node's const, e.g. children: [Orders]",
+    "error: nuhokai/a.ts:4: a child is a node or entity reference, not a string: list its const, e.g. children: [Orders]",
     "error: nuhokai/a.ts:5: externalType is for external nodes only",
     "error: nuhokai/a.ts:6: Object literal may only specify known properties, but 'wht' does not exist in type 'NodeShape'. Did you mean to write 'what'?",
   ]);

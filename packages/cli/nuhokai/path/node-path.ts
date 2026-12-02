@@ -30,6 +30,38 @@ export const NodePath = node({
       output: "whether the first contains the second, at any depth",
       errors: [],
     },
+    findComponent: {
+      kind: "call",
+      purpose: "Find the node or entity a hierarchy path names",
+      input:
+        "the loaded world, a hierarchy path as typed, the project directory (cwd-relative) for the commands it names",
+      output: "the node's position in nodes, or the entity's in entities",
+      errors: [
+        "no node at that path: names the closest node or entity, or the command listing where it went wrong",
+        "a path going on below an entity",
+      ],
+    },
+    isDome: {
+      kind: "call",
+      purpose: "Tell whether a node is a dome",
+      input: "a node, with its node and entity children",
+      output: "whether it holds a node or an entity",
+      errors: [],
+    },
+    partsOf: {
+      kind: "call",
+      purpose: "Count what a node holds directly",
+      input: "a node, with its node and entity children",
+      output: "its node and entity children, counted",
+      errors: [],
+    },
+    joinPath: {
+      kind: "call",
+      purpose: "Name a node or entity by its path",
+      input: "its parent's path, or none at the top level; its name",
+      output: "the parent's path and the name joined with /, the name alone at the top level",
+      errors: [],
+    },
     findNode: {
       kind: "call",
       purpose: "Find the node a hierarchy path names",
@@ -65,12 +97,20 @@ export const NodePath = node({
       text: "Two siblings with the segment's name → one CliError naming the path and that `nuhokai check` reports the clash. Paths of such siblings are equal; nameNodes still names both.",
     },
     {
+      id: "R6",
+      text: "findComponent: findNode's walk over a dome's nodes and entities alike, answering a node or an entity; suggestions and corrections include entity names; a path going on below an entity is an error saying it holds nothing. findNode answers nodes only: a path naming an entity is an error saying so.",
+    },
+    {
       id: "C1",
       kind: "constraint",
       text: "No filesystem access, no load, no printing: the calling command returns the error's line in its Report; Cli owns the prefix and exit code.",
     },
   ],
   testCases: [
+    {
+      text: "Example world: Shop/Order → the entity; Greetin in init's world → did you mean Greeting; Greeting/x → Greeting holds nothing.",
+      demonstrates: ["R6"],
+    },
     {
       text: "Example world: nameNodes → Postgres, AuditLog, Shop, Shop/Orders, Shop/Stock in nodes order; dome P (id x) with children C1 (id x) and C2 → C2 is P/C2.",
       demonstrates: ["R1", "R2"],

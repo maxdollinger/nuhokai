@@ -1,7 +1,7 @@
 import { loadWorld } from "../load/load-world.ts";
-import { findNode } from "../shared/node-path.ts";
+import { type Found, findComponent } from "../shared/node-path.ts";
 import { invalidFrom, ok, orFailed, type Report } from "../shared/report.ts";
-import { renderTree } from "./tree-lines.ts";
+import { renderEntity, renderTree } from "./tree-lines.ts";
 
 /**
  * The tree command: load, find the start, render, report. Answers the node hierarchy of the world in the project
@@ -16,12 +16,16 @@ export function runTree(root: string, node: string | undefined, level: number): 
     const world = await loadWorld(root);
     let start: number | null = null;
     if (node !== undefined) {
+      let found: Found;
       try {
-        start = findNode(world, node, root);
+        found = findComponent(world, node, root);
       } catch (error) {
         // A path naming no node is an invalid argument value: exit 2, as Cli's usage errors.
         return invalidFrom(error);
       }
+      // An entity holds nothing: its tree is its own line.
+      if ("entity" in found) return ok(renderEntity(world, root, found.entity));
+      start = found.node;
     }
     return ok(renderTree(world, root, start, level));
   });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeCliFiles } from "../init/cli-files.ts";
 import { type LoadedWorld, loadWorld } from "../load/load-world.ts";
-import { find, list, type SpecItem, targets } from "./spec-items.ts";
+import { entityItems, find, list, type SpecItem, targets } from "./spec-items.ts";
 import { at, lineIn } from "./test-world.ts";
 
 let shop: LoadedWorld;
@@ -167,5 +167,40 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [Box, Pla
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("R8: shapes name entities with their path and what; an entity's items are its what, why and fields", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nuhokai-spec-items-entities-"));
+  try {
+    mkdirSync(join(dir, "nuhokai"));
+    writeCliFiles(dir);
+    writeFileSync(
+      join(dir, "nuhokai/index.ts"),
+      `import { defineWorld } from "@nuhokai/world";
+import { Line, Order, Orders } from "./orders.ts";
+export default defineWorld({ id: "w", name: "w", source: [], children: [Line, Order, Orders] });
+`,
+    );
+    writeFileSync(
+      join(dir, "nuhokai/orders.ts"),
+      `import { entity, node } from "@nuhokai/world";
+export const Line = entity({ id: "line", what: "One line.", why: "w", source: [] }).fields(() => ({}));
+export const Order = entity({ id: "order", what: "An order.", why: "So it is one.", source: [] }).fields(() => ({
+  lines: ["one or more", Line],
+}));
+export const Orders = node({ id: "orders", what: "o", why: "o", source: [], ports: { place: { kind: "call", purpose: "p", input: [Line, "s"], output: Order } } }).edges({});
+`,
+    );
+    const world = await loadWorld(dir);
+    const [, , place] = list(world, 0);
+    expect(place?.details).toEqual(["input: Line (Line: One line.) s", "output: Order (Order: An order.)"]);
+    expect(entityItems(world, 1).map((item) => [item.ref, item.kind, item.text, item.line])).toEqual([
+      ["what", "what", "An order.", 3],
+      ["why", "why", "So it is one.", 3],
+      ["fields.lines", "field", "one or more Line (Line: One line.)", 4],
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

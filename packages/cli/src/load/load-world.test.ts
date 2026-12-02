@@ -105,7 +105,7 @@ test("no nuhokai/, or a file there, is one NoWorldError and nothing is read; a m
   expect(missing).not.toBeInstanceOf(NoWorldError);
 });
 
-test("after init, without node_modules, loads Example named by its export plus its placeholder", async () => {
+test("after init, without node_modules, loads Example named by its export plus its placeholder and entity", async () => {
   const repo = tempDir();
   expect((await runInit(repo)).outcome).toBe("ok");
   expect(existsSync(join(repo, "node_modules"))).toBe(false);
@@ -124,8 +124,19 @@ test("after init, without node_modules, loads Example named by its export plus i
       what: "Greets whoever calls it by name.",
       why: "Only an example to copy from: replace it with the first real node.",
       source: [],
-      ports: [{ name: "greet", kind: "call", purpose: "Say hello", input: "a name", output: "a greeting" }],
+      ports: [
+        {
+          name: "greet",
+          kind: "call",
+          purpose: "Say hello",
+          input: "a name",
+          output: [{ entity: "01a17290-3f10-7c54-8e51-0b63d9f2a7c5" }],
+        },
+      ],
     },
+  ]);
+  expect(loaded.entities.map((entity) => [entity.path, entity.spec.fields.map((field) => field.name)])).toEqual([
+    ["Greeting", ["to", "text"]],
   ]);
   expect(loaded.placeholders).toEqual([
     { kind: "call", description: "Describe what this node has to do", name: "later", users: [EXAMPLE_ID] },
@@ -135,7 +146,8 @@ test("after init, without node_modules, loads Example named by its export plus i
 test("the example world: depth-first, edges grouped per target, delegates kept, inherited ports to the implementor", async () => {
   const loaded = await loadWorld(exampleWorld());
   const byName = Object.fromEntries(specs(loaded).map((spec) => [spec.name, spec]));
-  const id = (name: string) => byName[name]?.id ?? "";
+  const entityIds = Object.fromEntries(loaded.entities.map((entity) => [entity.spec.name, entity.spec.id]));
+  const id = (name: string) => byName[name]?.id ?? entityIds[name] ?? "";
 
   expect(specs(loaded).map((spec) => [spec.name, spec.parent])).toEqual([
     ["Postgres", null],
@@ -147,9 +159,20 @@ test("the example world: depth-first, edges grouped per target, delegates kept, 
   expect(byName.Postgres).toMatchObject({ external: true, externalType: "db" });
   expect(byName.AuditLog).toMatchObject({ abstract: true, requirements: [{ id: "R1" }] });
   expect(byName.Orders?.edges).toEqual([
+    { kind: "uses", to: id("Order"), port: ["data"] },
+    { kind: "uses", to: id("OrderLine"), port: ["data"] },
     { kind: "uses", to: id("Stock"), port: ["reserve"] },
     { kind: "implements", to: id("AuditLog") },
   ]);
+  const orders = loaded.nodes.find((node) => node.spec.name === "Orders");
+  expect(orders?.uses).toEqual([{ entity: 0 }, { entity: 1 }, { node: 4 }]);
+  expect(byName.Orders?.ports?.[1]).toEqual({
+    name: "cancelled",
+    kind: "event",
+    purpose: "An order was cancelled",
+    payload: [{ entity: id("Order") }],
+  });
+  expect(byName.Stock?.ports?.[0]).toMatchObject({ input: ["order id and its", { entity: id("OrderLine") }, "list"] });
   expect(byName.Stock?.edges).toEqual([
     { kind: "uses", to: id("Orders"), port: ["cancelled"] },
     { kind: "uses", to: id("Postgres"), port: ["query"] },
@@ -159,8 +182,8 @@ test("the example world: depth-first, edges grouped per target, delegates kept, 
       name: "placeOrder",
       kind: "call",
       purpose: "Place an order",
-      input: "cart lines",
-      output: "order id",
+      input: ["cart lines of", { entity: id("OrderLine") }],
+      output: [{ entity: id("Order") }],
       errors: ["out of stock"],
       delegate: { to: id("Orders"), port: "place" },
     },
@@ -172,8 +195,44 @@ test("the example world: depth-first, edges grouped per target, delegates kept, 
       output: "change list",
       delegate: { to: id("Orders"), port: "history" },
     },
+    {
+      name: "orders",
+      kind: "data",
+      purpose: "A customer's order: its lines and where it stands from checkout to delivery.",
+      delegate: { to: id("Order"), port: "data" },
+    },
   ]);
   expect(byName.Shop?.edges).toBeUndefined();
+  // Entities: in walk order after their parent, placed and named as nodes are, their fields read as shapes.
+  const shop = loaded.nodes.find((node) => node.spec.name === "Shop");
+  expect(loaded.entities.map((entity) => [entity.path, entity.parent])).toEqual([
+    ["Shop/Order", shop?.index ?? -1],
+    ["Shop/OrderLine", shop?.index ?? -1],
+    ["Buyer", null],
+  ]);
+  expect(shop?.entities).toEqual([0, 1]);
+  expect(loaded.topEntities).toEqual([2]);
+  expect(loaded.entities[0]?.spec).toEqual({
+    id: id("Order"),
+    name: "Order",
+    parent: id("Shop"),
+    what: "A customer's order: its lines and where it stands from checkout to delivery.",
+    why: "The one record of what was bought; stock and notifications refer to it, never copy it.",
+    source: [],
+    fields: [
+      { name: "id", shape: "stable, assigned at placement" },
+      { name: "buyer", shape: [{ entity: id("Buyer") }] },
+      { name: "lines", shape: ["one or more", { entity: id("OrderLine") }] },
+      { name: "state", shape: "placed, cancelled or delivered" },
+    ],
+  });
+  expect(loaded.entities[0]).toMatchObject({ line: 5, places: { what: 7, why: 8, fields: [11, 12, 13, 14] } });
+  expect(loaded.entities[0]?.file).toEndWith("nuhokai/order.ts");
+  expect(loaded.listings.filter((listing) => listing.kind === "entity").map((listing) => listing.node)).toEqual([
+    id("Order"),
+    id("OrderLine"),
+    id("Buyer"),
+  ]);
   expect(loaded.placeholders).toEqual([
     {
       kind: "call",
@@ -239,7 +298,7 @@ export const Orders = node({ ...${leaf("orders")}, implements: () => [Store] }).
 
   expect(loaded.nodes.map((node) => node.path)).toEqual(["Twin", "Stock", "Orders"]);
   const orders = loaded.nodes[2];
-  expect(orders?.uses).toEqual([1]);
+  expect(orders?.uses).toEqual([{ node: 1 }]);
   expect(orders?.spec.edges?.[0]).toMatchObject({ kind: "uses", port: ["reserve", "count"] });
   expect(orders?.contracts).toEqual([null]);
   expect(loaded.nodes[0]?.uses).toEqual([]);
@@ -422,7 +481,7 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [Made] })
 `,
   });
   expect(((await loadError(helper)) as Error).message).toBe(
-    `${helper}/nuhokai/index.ts:3: world files are declarative: they call only node, .edges, defineWorld, tbd.call, tbd.event and inherited, not mk(...); write what it would make out as data`,
+    `${helper}/nuhokai/index.ts:3: world files are declarative: they call only node, .edges, entity, .fields, defineWorld, tbd.call, tbd.event and inherited, not mk(...); write what it would make out as data`,
   );
 
   // A factory written but never called is still a load error: it can only be one.
@@ -512,11 +571,13 @@ export const Outer = node({ id: "same-id", what: "o", why: "o", source: [], chil
   // What check judges: the world's name and source, every listing, the orphan, each node's file and line.
   expect([loaded.file, loaded.name, loaded.source]).toEqual([`${root}/nuhokai/index.ts`, "Shop", ["src/**"]]);
   expect(loaded.listings).toEqual([
-    { node: "same-id", parent: null, file: `${root}/nuhokai/index.ts`, line: 3 },
-    { node: "same-id", parent: "same-id", file: `${root}/nuhokai/nodes.ts`, line: 4 },
-    { node: "same-id", parent: null, file: `${root}/nuhokai/index.ts`, line: 3 },
+    { kind: "node", node: "same-id", parent: null, file: `${root}/nuhokai/index.ts`, line: 3 },
+    { kind: "node", node: "same-id", parent: "same-id", file: `${root}/nuhokai/nodes.ts`, line: 4 },
+    { kind: "node", node: "same-id", parent: null, file: `${root}/nuhokai/index.ts`, line: 3 },
   ]);
-  expect(loaded.orphans).toEqual([{ id: "orphan", name: "Orphan", file: `${root}/nuhokai/nodes.ts`, line: 2 }]);
+  expect(loaded.orphans).toEqual([
+    { kind: "node", id: "orphan", name: "Orphan", file: `${root}/nuhokai/nodes.ts`, line: 2 },
+  ]);
   expect(places(loaded).map(({ id, file, line, source }) => ({ id, file, line, source }))).toEqual([
     {
       id: "same-id",
@@ -626,7 +687,7 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [A] });
     ],
     [
       { "index.ts": index.replace("children: [A]", "children: A"), "orders.ts": orders },
-      "nuhokai/index.ts:3: the world's children is not a list of nodes: children: [A, B]",
+      "nuhokai/index.ts:3: the world's children is not a list of nodes and entities: children: [A, B]",
     ],
     [
       {
@@ -661,7 +722,7 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [A] });
     ],
     [
       { "index.ts": index, "orders.ts": `${orders}const unused = Date.now();\n` },
-      "nuhokai/orders.ts:3: world files are declarative: they call only node, .edges, defineWorld, tbd.call, tbd.event and inherited, not Date.now(...)",
+      "nuhokai/orders.ts:3: world files are declarative: they call only node, .edges, entity, .fields, defineWorld, tbd.call, tbd.event and inherited, not Date.now(...)",
     ],
     [
       {
@@ -675,7 +736,7 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [A] });
         "index.ts": index,
         "orders.ts": `import { node as n } from "@nuhokai/world";\nexport const A = n(${leaf("a")}).edges({});\n`,
       },
-      "nuhokai/orders.ts:2: 'n': import node, defineWorld, inherited and tbd from @nuhokai/world under their own name",
+      "nuhokai/orders.ts:2: 'n': import node, entity, defineWorld, inherited and tbd from @nuhokai/world under their own name",
     ],
   ];
 
@@ -864,7 +925,7 @@ export default defineWorld({ id: "w", name: "w", source: [], children: [A] });
   const error = await loadError(recursive);
   expect(error).toBeInstanceOf(CliError);
   expect((error as Error).message).toBe(
-    `${recursive}/nuhokai/index.ts:3: world files are declarative: they call only node, .edges, defineWorld, tbd.call, tbd.event and inherited, not f(...); write what it would make out as data`,
+    `${recursive}/nuhokai/index.ts:3: world files are declarative: they call only node, .edges, entity, .fields, defineWorld, tbd.call, tbd.event and inherited, not f(...); write what it would make out as data`,
   );
 });
 
@@ -932,4 +993,98 @@ test("no world: the suggested init command quotes a project directory the shell 
   expect((error as Error).message).toBe(
     `no nuhokai/ in ${root}; run \`nuhokai init --path '${root}'\` to start a world there`,
   );
+});
+
+/** A one-file world: entities and nodes in data.ts, the world listing `children`. */
+function entityWorld(data: string, children: string): string {
+  return world({
+    "index.ts": `import { defineWorld } from "@nuhokai/world";
+import { ${children} } from "./data.ts";
+export default defineWorld({ id: "w", name: "w", source: [], children: [${children}] });
+`,
+    "data.ts": `import { entity, node } from "@nuhokai/world";\n${data}`,
+  });
+}
+
+const ENTITY = (id: string) => `{ id: "${id}", what: "${id} what", why: "${id} why", source: [] }`;
+
+test("entities: an orphan entity is listed as one, and a data port as the only port of an entity", async () => {
+  const root = entityWorld(
+    `export const E = entity(${ENTITY("e")}).fields(() => ({ a: "prose" }));
+export const Lost = entity(${ENTITY("lost")}).fields(() => ({}));
+export const User = node(${leaf("user")}).edges({ uses: () => [E.ports.data, Lost.data] });
+`,
+    "E, User",
+  );
+  const loaded = await loadWorld(root);
+  expect(loaded.orphans).toEqual([
+    { kind: "entity", id: "lost", name: "Lost", file: `${root}/nuhokai/data.ts`, line: 3 },
+  ]);
+  expect(loaded.nodes[0]?.spec.edges).toEqual([
+    { kind: "uses", to: "e", port: ["data"] },
+    { kind: "uses", to: "lost", port: ["data"] },
+  ]);
+  expect(loaded.nodes[0]?.uses).toEqual([{ entity: 0 }, null]);
+});
+
+test("entities: what the loader cannot read is a load error at its line", async () => {
+  const cases: [data: string, children: string, message: string][] = [
+    [
+      `export const E = entity(${ENTITY("e")});\n`,
+      "E",
+      "nuhokai/index.ts:3: the world's children list a value that is not a node: item 1 is an entity draft: entity(...) without .fields(...)",
+    ],
+    [`export const E = entity(${ENTITY("e")}).fields({});\n`, "E", "nuhokai/data.ts:2: .fields() takes a function"],
+    [
+      `export const E = entity(${ENTITY("e")}).fields(() => 1);\n`,
+      "E",
+      "nuhokai/data.ts:2: E.fields does not return an object",
+    ],
+    [
+      `export const N = node(${leaf("n")}).edges({});\nexport const E = entity(${ENTITY("e")}).fields(() => ({ a: N }));\n`,
+      "N, E",
+      "nuhokai/data.ts:3: E.fields.a holds a node where a shape belongs",
+    ],
+    [
+      `export const E = entity(${ENTITY("e")}).fields(() => ({}));\nexport const N = node(${leaf("n", '{ p: { kind: "call", purpose: "p", input: [E.data] } }')}).edges({});\n`,
+      "E, N",
+      "nuhokai/data.ts:3: N.ports.p.input[0] holds a port where a shape belongs",
+    ],
+    [
+      `export const E = entity(${ENTITY("e")}).fields(() => ({}));\nexport const N = node(${leaf("n")}).edges({ uses: () => [E.rows] });\n`,
+      "E, N",
+      "nuhokai/data.ts:3: an entity's one port is data, not .rows",
+    ],
+    [
+      `export const E = entity(${ENTITY("e")}).fields(() => ({}));\nexport const Leaf = node(${leaf("l")}).edges({});\nexport const D = node({ id: "d", what: "d", why: "d", source: [], children: [Leaf], ports: { e: E.data } }).edges({});\n`,
+      "E, D",
+      "nuhokai/data.ts:4: `e` exposes the data port of an entity that is not one of this dome's direct children",
+    ],
+  ];
+  for (const [data, children, message] of cases) {
+    const root = entityWorld(data, children);
+    const error = await loadError(root);
+    expect(error, message).toBeInstanceOf(CliError);
+    expect((error as Error).message, message).toStartWith(`${root}/${message}`);
+  }
+});
+
+test("entities: a shape holding other data loads as written, for tsc and check to report", async () => {
+  const root = entityWorld(
+    `export const E = entity(${ENTITY("e")}).fields(() => ({ n: 3, o: { a: "x" } }));
+export const N = node(${leaf("n", '{ p: { kind: "call", purpose: "p", input: 42, output: null, errors: [true, E] } }')}).edges({});
+`,
+    "E, N",
+  );
+  const loaded = await loadWorld(root);
+  expect(loaded.nodes[0]?.spec.ports?.[0]).toMatchObject({
+    input: 42,
+    output: null,
+    errors: [true, [{ entity: "e" }]],
+  });
+  // Unchecked data, as the loader keeps it: not a Shape, so typed as unknown here.
+  expect(loaded.entities[0]?.spec.fields as unknown).toEqual([
+    { name: "n", shape: 3 },
+    { name: "o", shape: { a: "x" } },
+  ]);
 });

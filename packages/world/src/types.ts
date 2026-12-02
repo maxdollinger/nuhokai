@@ -1,6 +1,16 @@
-import type { CallPort, EventPort, NodeId, NodeSpec, Port } from "./node-spec.ts";
+import type {
+  CallPort,
+  EntityId,
+  EntityMention,
+  EntitySpec,
+  EventPort,
+  NodeId,
+  NodeSpec,
+  Port,
+  Shape,
+} from "./node-spec.ts";
 
-export type { NodeId };
+export type { EntityId, NodeId };
 
 /**
  * Types of the world format: nodes as TS files whose edges are
@@ -20,6 +30,11 @@ export type { NodeId };
  * A node with children is a dome: a pure container whose behavior is its
  * children. Its ports are references to direct children's ports, never fields
  * of its own. A node without children is a leaf: it declares its own ports.
+ *
+ * An entity is a component that is data: `entity(static fields).fields(lazy fields)`.
+ * It sits in `children` like a node, has no edges, and its one port is `data`.
+ * Shapes (port inputs, outputs, errors, payloads and entity fields) are prose that
+ * may name entities by reference.
  *
  * A node is defined in two steps: `node(static fields)` is generic and infers
  * the handle's type; `.edges(lazy references)` is not generic, so the handle's
@@ -54,7 +69,12 @@ declare class UnresolvedBrand {
 declare class WorldBrand {
   #world: true;
 }
+// biome-ignore lint/correctness/noUnusedPrivateClassMembers: the member is the brand
+declare class EntityBrand {
+  #entity: true;
+}
 declare const nodeFlags: unique symbol;
+declare const entityFlags: unique symbol;
 
 export type PortKind = Port["kind"];
 
@@ -160,12 +180,41 @@ export interface UnresolvedPortRef<K extends PortKind = PortKind> extends PortBr
 /** What `tbd.call` / `tbd.event` return. */
 export type TbdPortRef<K extends PortKind = PortKind> = UnresolvedPortRef<K>;
 
+/**
+ * Reference to an entity: the type of `entity(…).fields(…)`. Named in shapes, listed in `children`; its one port is
+ * `data`, also under `ports`.
+ */
+export interface EntityRef<Id extends EntityId = EntityId> extends EntityBrand {
+  readonly [entityFlags]: { readonly id: Id };
+  readonly $ref: "entity";
+  /** The entity's one port: using it means working with the entity directly. */
+  readonly data: DataPortRef<Id>;
+  readonly ports: { readonly data: DataPortRef<Id> };
+}
+
+/**
+ * An entity's data port, e.g. `Order.data`. Accepted in `uses` and, for a direct entity child, in a dome's `ports`.
+ * Its `node` is the entity, so a dome's port rules compare its id like any child port's.
+ */
+export interface DataPortRef<Id extends EntityId = EntityId> extends PortBrand {
+  readonly $ref: "port";
+  readonly kind: "data";
+  /** The entity declaring the port. */
+  readonly node: EntityRef<Id>;
+  readonly name: "data";
+}
+
 /** A real, inherited or placeholder port. Discriminate on `$ref`. */
 export type PortRef<K extends PortKind = PortKind> = ResolvedPortRef<K> | InheritedPortRef<K> | UnresolvedPortRef<K>;
 export type CallRef = PortRef<"call">;
 export type EventRef = PortRef<"event">;
-/** A port declared by a node: what a dome may expose from a direct child. */
-export type DomePortRef<K extends PortKind = PortKind> = ResolvedPortRef<K> | InheritedPortRef<K>;
+/** What `uses` accepts: any port, an entity's data port included. */
+export type UsableRef = PortRef | DataPortRef;
+/** A port declared by a direct child: what a dome may expose, an entity child's data port included. */
+export type DomePortRef<K extends PortKind = PortKind> =
+  | ResolvedPortRef<K>
+  | InheritedPortRef<K>
+  | ("data" extends K ? DataPortRef : never);
 /** Neither external nor abstract nodes can contain other nodes. */
 export type ParentRef<Id extends NodeId = NodeId> = NodeRef<false, false, Id>;
 /** What can sit in a dome: any node but an external one; a contract may. */
@@ -176,6 +225,14 @@ export type ContractRef = NodeRef<boolean, true>;
 /** The literal id of a node reference. */
 export type NodeIdOf<N> = N extends { readonly [nodeFlags]: { readonly id: infer Id extends NodeId } } ? Id : never;
 
+/** The literal id of an entity reference. */
+export type EntityIdOf<E> = E extends { readonly [entityFlags]: { readonly id: infer Id extends EntityId } }
+  ? Id
+  : never;
+
+/** The literal id of a dome's child, a node or an entity: what a dome port's reference is held against. */
+type ChildIdOf<C> = NodeIdOf<C> | EntityIdOf<C>;
+
 // ─── Definitions ─────────────────────────────────────────────────────────
 
 /** `T` with every object and array readonly, so `as const` fragments are accepted. */
@@ -185,11 +242,26 @@ type Authored<T> = T extends readonly (infer U)[]
     ? { readonly [K in keyof T]: Authored<T[K]> }
     : T;
 
+/**
+ * An authored shape: prose, an entity, or a list of prose and entities read as one phrase,
+ * e.g. `["one or more", OrderLine]`. The loader reads it as the node spec's `Shape`.
+ */
+export type ShapeDef = string | EntityRef | readonly (string | EntityRef)[];
+
+/** The node-spec shape fields of a port, authored as `ShapeDef`. */
+type ShapeFields = "input" | "output" | "errors" | "payload";
+
 /** Node-spec `CallPort` without `name` (the record key); `delegate` is implied by a dome's port record. */
-export interface WorldCallPort extends Authored<Omit<CallPort, "name" | "delegate">> {}
+export interface WorldCallPort extends Authored<Omit<CallPort, "name" | "delegate" | ShapeFields>> {
+  readonly input?: ShapeDef;
+  readonly output?: ShapeDef;
+  readonly errors?: readonly ShapeDef[];
+}
 
 /** Node-spec `EventPort` without `name` (the record key); `delegate` is implied by a dome's port record. */
-export interface WorldEventPort extends Authored<Omit<EventPort, "name" | "delegate">> {}
+export interface WorldEventPort extends Authored<Omit<EventPort, "name" | "delegate" | ShapeFields>> {
+  readonly payload?: ShapeDef;
+}
 
 export type WorldPort = WorldCallPort | WorldEventPort;
 
@@ -281,7 +353,7 @@ export interface NodeEdges {
    * by node; `check` checks the scope against the world tree. Not in step one:
    * `uses` may point anywhere, also back, so it would form type cycles (TS7022).
    */
-  readonly uses?: () => readonly PortRef[];
+  readonly uses?: () => readonly UsableRef[];
 }
 
 // ─── Compile-time rules ──────────────────────────────────────────────────
@@ -462,16 +534,18 @@ export type NodeRules<
 type FlagsOf<N> = N extends { readonly [nodeFlags]: infer Flags } ? Flags : never;
 type ExternalOf<N> = FlagsOf<N> extends { readonly external: infer E } ? E : never;
 
-/** Why a child entry is not a node at all. */
+/** Why a child entry is neither a node nor an entity. */
 type NotANode<V> = V extends string
-  ? Forbidden<"a child is a node reference, not a string: list the node's const, e.g. children: [Orders]">
+  ? Forbidden<"a child is a node or entity reference, not a string: list its const, e.g. children: [Orders]">
   : V extends { readonly $ref: "draft" }
     ? Forbidden<"a draft is not a node: call .edges(), also with {}">
-    : V extends PortRef
-      ? Forbidden<"a child is a node, not a port">
-      : V extends { readonly $ref: "relation" }
-        ? Forbidden<"relation() is gone: a node lists its children itself">
-        : Forbidden<"a child is a node from node(...).edges(...)">;
+    : V extends { readonly $ref: "entityDraft" }
+      ? Forbidden<"an entity draft is not an entity: call .fields(), also with () => ({})">
+      : V extends UsableRef
+        ? Forbidden<"a child is a node or an entity, not a port">
+        : V extends { readonly $ref: "relation" }
+          ? Forbidden<"relation() is gone: a node lists its children itself">
+          : Forbidden<"a child is a node from node(...).edges(...) or an entity from entity(...).fields(...)">;
 
 /**
  * Why a node cannot be a child of a dome, as messages; `never` if it can.
@@ -490,9 +564,11 @@ type NodeChildRule<C> = [C] extends [NodeRef]
   ? [NodeChildProblems<C>] extends [never]
     ? unknown
     : Forbidden<NodeChildProblems<C>>
-  : NotANode<C>;
+  : [C] extends [EntityRef]
+    ? unknown
+    : NotANode<C>;
 
-/** `children` of a dome: not empty, only non-external nodes; each wrong entry fails on itself. */
+/** `children` of a dome: not empty, only non-external nodes and entities; each wrong entry fails on itself. */
 export type ChildNodesRules<C extends readonly unknown[]> = C extends readonly []
   ? Forbidden<"children must not be empty">
   : [{ [I in keyof C]: unknown extends NodeChildRule<C[I]> ? never : I }[number]] extends [never]
@@ -500,9 +576,9 @@ export type ChildNodesRules<C extends readonly unknown[]> = C extends readonly [
     : { readonly [I in keyof C]: NodeChildRule<C[I]> };
 
 /** The literal ids of a dome's direct children. */
-type ChildIds<C extends readonly unknown[]> = NodeIdOf<C[number]>;
+type ChildIds<C extends readonly unknown[]> = ChildIdOf<C[number]>;
 /** The node id a port reference points at; `never` for an unresolved placeholder. */
-type DomePortId<R> = R extends { readonly node: infer N } ? NodeIdOf<N> : never;
+type DomePortId<R> = R extends { readonly node: infer N } ? ChildIdOf<N> : never;
 type WrongDomePorts<C extends readonly unknown[], R> = {
   [K in keyof R]: [DomePortId<R[K]>] extends [never] ? K : [DomePortId<R[K]>] extends [ChildIds<C>] ? never : K;
 }[keyof R];
@@ -623,8 +699,8 @@ export type NodeHandle<
 // world file only lists the top-level nodes. Node files never import it, so
 // it adds no import cycles.
 
-/** An entry of the world's `children`: a top-level node. */
-export type WorldChild = NodeRef;
+/** An entry of the world's `children`: a top-level node or entity. */
+export type WorldChild = NodeRef | EntityRef;
 
 /** The world, created by `defineWorld`: the outermost container, with exactly the top-level nodes listed. */
 export interface World extends WorldBrand {
@@ -637,22 +713,65 @@ export interface World extends WorldBrand {
   readonly description?: string;
   /** The code the world covers, like a node's `source`; every node's `source` lies under it. */
   readonly source: readonly string[];
-  /** Top-level nodes. */
+  /** Top-level nodes and entities. */
   readonly children: readonly WorldChild[];
 }
 
-/** The world's children: not empty, nodes only; externals are allowed here. */
+/** The world's children: not empty, nodes and entities only; externals are allowed here. */
 export type WorldChildrenRules<Children extends readonly unknown[]> = Children extends readonly []
   ? Forbidden<"children must not be empty">
   : [
         {
-          [I in keyof Children]: [Children[I]] extends [NodeRef] ? never : I;
+          [I in keyof Children]: [Children[I]] extends [WorldChild] ? never : I;
         }[number],
       ] extends [never]
     ? unknown
     : {
-        readonly [I in keyof Children]: [Children[I]] extends [NodeRef] ? unknown : NotANode<Children[I]>;
+        readonly [I in keyof Children]: [Children[I]] extends [WorldChild] ? unknown : NotANode<Children[I]>;
       };
+
+// ─── Entities ────────────────────────────────────────────────────────────
+
+/**
+ * An entity's fields, keyed by name, each a shape. Names starting with `$` fail tsc; empty and `__proto__` names are
+ * check's, as the fields are not inferred (see `entity`).
+ */
+export type FieldsDef = { readonly [name: string]: ShapeDef } & { readonly [name: `$${string}`]: never };
+
+/** Entity-spec fields the world format replaces or derives. */
+type EntityReplaced = "id" | "name" | "parent" | "fields";
+
+/** The static fields every entity authors: step one of `entity`. All but `id` are `EntitySpec` fields. */
+export interface EntityDef<Id extends EntityId = EntityId> extends Authored<Omit<EntitySpec, EntityReplaced>> {
+  readonly id: Id;
+}
+
+/** What `entity` returns. Not an entity yet: call `.fields()`, also with `() => ({})`. */
+export interface EntityDraft<Id extends EntityId> {
+  readonly $ref: "entityDraft";
+  /**
+   * Adds the fields and returns the entity's handle. A function, so entities may reference each other in cycles,
+   * also within one file; not generic, so the handle's type never depends on another entity.
+   */
+  fields(fields: () => FieldsDef): EntityRef<Id>;
+}
+
+export type _EntityFieldsInSync = InSync<Equals<keyof EntityDef | EntityReplaced, keyof EntitySpec>>;
+
+/** What the loader reads an authored shape as: an entity becomes a mention, prose stays prose. */
+type ShapeAsRead<S> = S extends string
+  ? S
+  : S extends EntityRef
+    ? [EntityMention]
+    : S extends readonly (infer Part)[]
+      ? (Part extends EntityRef ? EntityMention : Part)[]
+      : never;
+/** Every authored shape, a port's and an entity field's alike, is read as the node spec's `Shape`. */
+export type _ShapeInSync = InSync<[ShapeAsRead<ShapeDef>] extends [Shape] ? true : false>;
+/** An entity's authored fields are shapes, as the node spec's `EntitySpec.fields` holds them. */
+export type _FieldShapesInSync = InSync<
+  [ShapeAsRead<FieldsDef[string]>] extends [EntitySpec["fields"][number]["shape"]] ? true : false
+>;
 
 // ─── Sync with the node spec ─────────────────────────────────────────────
 // Fails to compile if the world format drops or duplicates a node-spec field.

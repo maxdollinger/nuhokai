@@ -34,8 +34,16 @@ export const Diagnostics = node({
     },
     nodeError: {
       kind: "call",
-      purpose: "Build an error about a node: at its node() line, named by its path",
-      input: "a node (file, line?, path); the rule and fix",
+      purpose:
+        "Build an error about a node or entity: at one of its items, else its node() or entity() line, named by its path",
+      input: "a node or entity (file, line?, path); the rule and fix; where the item is (file, line?), optional",
+      output: "the finding",
+      errors: [],
+    },
+    nodeWarning: {
+      kind: "call",
+      purpose: "Build a warning about a node or entity, placed and named as nodeError places and names an error",
+      input: "as nodeError",
       output: "the finding",
       errors: [],
     },

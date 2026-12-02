@@ -21,6 +21,7 @@ them, and an agent doesn't read them.
 ## See it
 
 A component is a `node`: what it does and why it exists, the code it covers, the ports it offers and the ports it uses.
+A data object is an `entity`, declared and placed the same way; ports name it in their shapes.
 
 ```ts
 // nuhokai/shop.ts
@@ -73,6 +74,9 @@ failed: 2 errors, 0 warnings
   go-to-definition and find-references work on your architecture, and a dangling reference is a `tsc` error.
 - **Rules you can enforce.** `nuhokai check` exits 1 on violations such as an out-of-scope dependency, a duplicate id
   or a `source` glob matching no files. Each finding is one `file:line` line, easy to grep and easy for an agent to fix.
+- **Data has a name and an owner.** An `entity` declares a data object with its fields in prose. It sits in the tree
+  like a node, so it is private to its dome unless a port passes it, and a node that works with it directly uses its
+  one port, `Order.data`. `check` reports data leaking across a boundary like any other undecided dependency.
 - **A spec per component.** Purpose, ports, requirements and design decisions sit next to the code. `nuhokai review`
   has your agent check a component's code against them.
 - **A map of the real thing.** `nuhokai map` writes a self-contained HTML file: a searchable 3D graph of components,

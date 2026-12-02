@@ -1,5 +1,5 @@
 /** Types of scene.js, the map's scene logic; the page inlines the JS, so it stays plain JS. */
-import type { NodeSpec } from "@nuhokai/world/node-spec";
+import type { EntitySpec, NodeSpec } from "@nuhokai/world/node-spec";
 import type { Placeholder } from "../load/load-world.ts";
 
 /** The world as the map's data block holds it: only what the map draws, each node as its NodeSpec. */
@@ -8,6 +8,8 @@ export interface MapWorld {
   readonly name?: string;
   readonly source?: readonly unknown[];
   readonly nodes: readonly NodeSpec[];
+  /** Each entity as its EntitySpec, in walk order. */
+  readonly entities: readonly EntitySpec[];
   readonly placeholders: readonly Placeholder[];
 }
 
@@ -48,6 +50,24 @@ export interface Scene {
   readonly byId: ReadonlyMap<string, number>;
   /** Each node's complexity, by position; null for an external: it is not ours to build. */
   readonly complexity: readonly (Complexity | null)[];
+  readonly entities: readonly EntitySpec[];
+  /** The first entity with each id. */
+  readonly entityById: ReadonlyMap<string, number>;
+  /** Each entity's parent node, by position; null at the top level. */
+  readonly entityParents: readonly (number | null)[];
+  readonly entityChildren: ReadonlyMap<Scope, readonly number[]>;
+}
+
+/** An entity of the scope, drawn as a flat slab on its level's ring: data lies below the nodes working with it. */
+export interface EntityItem {
+  readonly key: string;
+  readonly kind: "entity";
+  readonly node: null;
+  readonly entity: number;
+  readonly name: string;
+  readonly side: 0;
+  /** As an island's: entities make no calls, so 0. */
+  readonly level: number;
 }
 
 /** A direct child of the scope, drawn as a tower on its level's ring. */
@@ -60,6 +80,7 @@ export interface Island {
   readonly complexity: ComplexityLevel;
   readonly abstract: boolean;
   readonly dome: boolean;
+  /** What it holds: its nodes and its entities. */
   readonly parts: number;
   readonly group: string | null;
   /** The longest chain of calls to other islands. */
@@ -81,6 +102,8 @@ export type OuterItem =
       readonly key: string;
       readonly kind: "outside";
       readonly node: number | null;
+      /** The entity it stands for when it is one outside the scope; null for a node or an id missing from the world. */
+      readonly entity: number | null;
       readonly name: string;
       readonly side: 1;
       readonly ports: readonly string[];
@@ -107,13 +130,16 @@ export type OuterItem =
       readonly ports: readonly string[];
     };
 
-export type Item = Island | OuterItem;
+export type Item = Island | EntityItem | OuterItem;
 
 export interface Lane {
   readonly from: string;
   readonly to: string;
-  /** uses: calls; implements: dashed to the contract; hole: dashed to a tbd; entry: a dome port to its delegate. */
-  readonly kind: "uses" | "implements" | "hole" | "entry";
+  /**
+   * uses: calls; data: works with an entity directly (its data port, or a dome port exposing one); implements: dashed
+   * to the contract; hole: dashed to a tbd; entry: a dome port to its delegate.
+   */
+  readonly kind: "uses" | "data" | "implements" | "hole" | "entry";
   readonly ports: readonly string[];
   /** The nodes inside the `from` island the lane starts at (its direct children), none when the island itself uses it. */
   readonly inner: readonly number[];
@@ -165,13 +191,17 @@ export interface DetailsRow {
 }
 
 export type DetailsSection =
-  | { readonly kind: "ports" | "requirements"; readonly label: string; readonly rows: readonly DetailsRow[] }
+  | {
+      readonly kind: "ports" | "requirements" | "fields" | "users" | "passers";
+      readonly label: string;
+      readonly rows: readonly DetailsRow[];
+    }
   /** The node's source paths and globs, as written. */
   | { readonly kind: "source"; readonly label: string; readonly rows: readonly string[] };
 
-/** A search result: a node or port by its name, a tbd hole by its description. */
+/** A search result: a node, entity or port by its name, a tbd hole by its description. */
 export interface Hit {
-  readonly kind: "node" | "port" | "hole";
+  readonly kind: "node" | "entity" | "port" | "hole";
   /** What the results list shows: the node's name, `Owner › port`, or `tbd name: description` (`tbd: description` unnamed). */
   readonly label: string;
   /** The matched characters, as ascending indexes into label. */
@@ -182,10 +212,12 @@ export interface Hit {
   readonly scope: Scope;
   /** The breadcrumbs to scope. */
   readonly path: ScopeView["path"];
-  /** The item scope draws for it: node:<index> (a port's node), tbd:<placeholder index>. */
+  /** The item scope draws for it: node:<index> (a port's node), entity:<index>, tbd:<placeholder index>. */
   readonly key: string;
-  /** The node, a port's node; null for a hole. */
+  /** The node, a port's node; null for a hole or an entity. */
   readonly node: number | null;
+  /** The entity, for an entity hit; null otherwise. */
+  readonly entity: number | null;
   /** A port's name, which its node's details mark; null for a node or hole. */
   readonly port: string | null;
 }
@@ -214,6 +246,11 @@ export interface Light {
 export function mapScene(world: MapWorld): Scene;
 export function scopeView(scene: Scene, scope: Scope): ScopeView;
 export function detailsOf(scene: Scene, index: number): Details;
+export function entityDetailsOf(scene: Scene, index: number): Details;
+/** A shape in words, its entities by name: shared/shapes.ts's shapeWords, mirrored. */
+export function shapeText(scene: Scene, shape: unknown): string;
+/** The entity ids a port's shapes name: shared/shapes.ts's entityIdsOfPort, mirrored. */
+export function entitiesNamedBy(port: unknown): string[];
 export function search(scene: Scene, query: string): Hit[];
 export function landingOf(scene: Scene, view: ScopeView, key: string): Landing | null;
 export function lightsFor(scene: Scene, view: ScopeView, hits: readonly Hit[]): Light[];

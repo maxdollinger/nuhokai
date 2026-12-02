@@ -4,11 +4,12 @@ import { FileSystem } from "./external.ts";
 import { Failure } from "./failure.ts";
 import { Inspect } from "./inspect.ts";
 import { Path } from "./path/path.ts";
+import { Shapes } from "./shapes.ts";
 
 /** The world as plain NodeSpec data. Reads, never runs, judges nothing. */
 export const LoadWorld = node({
   id: "01a179c9-f7b6-7074-9245-bb542a950ec4",
-  what: "Read nuhokai/ without running it into plain data: the world, each node as its NodeSpec placed in the hierarchy and its edges, tbd placeholders, and where everything is written.",
+  what: "Read nuhokai/ without running it into plain data: the world, each node as its NodeSpec and each entity as its EntitySpec placed in the hierarchy, the nodes' edges, tbd placeholders, and where everything is written.",
   why: "Every command works on the same data and no world file is ever run. Checks no rule; writes nothing in the project.",
   source: ["src/load/**"],
   ports: {
@@ -17,7 +18,7 @@ export const LoadWorld = node({
       purpose: "Load the project directory's world",
       input: "project directory, cwd-relative",
       output:
-        "id, name, source: the world's; file: the world file, cwd-relative; definedIn: the file holding the defineWorld call (file, or one it re-exports the world from), with line? of that call, and sourcePlaces? of the world's source; nodes: { index, spec: NodeSpec, parent: position | null, children: positions, uses: (position | null)[], contracts: (position | null)[], path, file, line?, source?: { at?, entries }, places?: { what?, why?, ports, requirements, testCases, decisions, uses } }[]; top: positions; placeholders: { kind, description, name?, users: node ids }[]; listings: { node: node id, parent: node id | null, file, line? }[]; orphans: { id, name, file, line? }[]; every place a line, never a column",
+        "id, name, source: the world's; file: the world file, cwd-relative; definedIn: the file holding the defineWorld call (file, or one it re-exports the world from), with line? of that call, and sourcePlaces? of the world's source; nodes: { kind: node, index, spec: NodeSpec, parent: position | null, children: positions, entities: entity positions, uses: ({ node: position } | { entity: position } | null)[], contracts: (position | null)[], path, file, line?, source?: { at?, entries }, places?: { what?, why?, ports, requirements, testCases, decisions, uses } }[]; top: positions; entities: { kind: entity, index, spec: EntitySpec, parent: position | null, path, file, line?, source?, places?: { what?, why?, fields } }[]; topEntities: positions; placeholders: { kind, description, name?, users: node ids }[]; listings: { kind: node | entity, node: its id, parent: node id | null, file, line? }[]; orphans: { kind: node | entity, id, name, file, line? }[]; every place a line, never a column",
       errors: [
         "NoWorldError: no world at nuhokai/, naming init",
         "NoWorldError: non-directory at nuhokai/",
@@ -29,6 +30,10 @@ export const LoadWorld = node({
         "a symlink in nuhokai/ cannot be resolved",
         "a symlink in nuhokai/ leads outside the project directory",
         "a value refers to itself while being read",
+        "an entity draft without .fields(), or .fields() without a function or returning no object",
+        "a node, port, draft or placeholder in a shape",
+        "a property of an entity other than its data port",
+        "a dome port exposing the data port of an entity that is not its direct child",
       ],
     },
   },
@@ -84,11 +89,23 @@ export const LoadWorld = node({
     },
     {
       id: "R14",
-      text: "Each node's uses targets and implements contracts as positions in nodes, in its edges' order (uses edges first, so uses[i] is edges[i]'s target), read by reference as R10 reads parents, so a duplicate id never points elsewhere; a target the walk never reaches (an orphan) is null.",
+      text: "Each node's uses targets and implements contracts as positions, in its edges' order (uses edges first, so uses[i] is edges[i]'s target; a uses target is { node } or { entity }, R18), read by reference as R10 reads parents, so a duplicate id never points elsewhere; a target the walk never reaches (an orphan) is null.",
     },
     {
       id: "R15",
       text: "Where each spec item was written, when the node's file holds its node() call: the line of its what and why, of each port, requirement, test case and decision, and of each uses edge's first item; a spread-in item at its `...spread`. Review cites them.",
+    },
+    {
+      id: "R16",
+      text: "Entities: entity(…).fields(…) is read as an entity, listed in any children like a node (listings and orphans carry kind: node or entity); its EntitySpec has its static fields as data, its parent as a node's, and its fields read once from the function, never called, each as a shape. LoadedWorld.entities in walk order, each with its parent position, path (its parent's path and its name), file, line and where its what, why, fields and source were written; LoadedNode.entities and LoadedWorld.topEntities as positions; LoadedNode.children stays nodes only.",
+    },
+    {
+      id: "R17",
+      text: "Shapes: a port's input, output, payload and each error, and each entity field, read as the node spec's Shape: a string stays one; an entity, or a list of strings and entities, becomes a list of strings and { entity: id }. Other data in a shape (a number, null, an object) is kept as written, for tsc and check to report; a format object there (a node, a port, a draft) is a load error at it, naming its path and what it is.",
+    },
+    {
+      id: "R18",
+      text: "Data ports: Order.data and Order.ports.data are an entity's one port; in uses, a uses edge to the entity with port [data], its target in LoadedNode.uses as { entity: position }, a node's as { node: position }; as a dome port, a data port delegating to { to: entity id, port: data } with the entity's what as its purpose, a load error unless the entity is a direct child. Any other property of an entity is a load error at it.",
     },
     { id: "C1", kind: "constraint", text: "No global rules (ids, orphans, scope, names): check's." },
     {
@@ -98,6 +115,14 @@ export const LoadWorld = node({
     },
   ],
   testCases: [
+    {
+      text: "The example world: Order and OrderLine under Shop, Buyer at the top level, in walk order with paths and fields as shapes; Orders' uses of their data ports as { entity } targets; Shop.orders a data port delegating to Order.",
+      demonstrates: ["R16", "R17", "R18"],
+    },
+    {
+      text: "An entity draft in children, .fields without a function or returning no object, a node or a port in a shape, an entity's port other than data, and a dome exposing a non-child's data port are each a load error at its line.",
+      demonstrates: ["R16", "R17", "R18"],
+    },
     {
       text: "Orders uses Stock.reserve and implements Store; Stock is listed, Store an orphan → Orders' uses [Stock's position], contracts [null]; a second node with Stock's id leaves the target Stock's own position.",
       demonstrates: ["R14"],
@@ -252,7 +277,9 @@ export const LoadWorld = node({
     Inspect.requireWorld,
     Path.nameInWorld,
     Path.nameNodes,
+    Path.joinPath,
     Path.isInside,
+    Shapes.shapeKeys,
     Failure.format,
     FileSystem.read,
     FileSystem.write,

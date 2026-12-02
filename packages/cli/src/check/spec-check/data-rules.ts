@@ -1,8 +1,10 @@
 import type { NodeSpec } from "@nuhokai/world/node-spec";
-import type { Listing, LoadedNode, LoadedWorld } from "../../load/load-world.ts";
+import type { Listing, LoadedEntity, LoadedNode, LoadedWorld } from "../../load/load-world.ts";
 import { deprecationOf, deprecationsOfUse } from "../../shared/deprecation.ts";
-import { type Finding, locate, nodeError } from "../../shared/diagnostics.ts";
-import { childrenOf, isAncestor } from "../../shared/node-path.ts";
+import { type Finding, locate, nodeError, nodeWarning } from "../../shared/diagnostics.ts";
+import { childrenOf, isAncestor, isDome } from "../../shared/node-path.ts";
+import { leadOf } from "../../shared/port-path.ts";
+import { entityIdsIn, entityIdsOfPort } from "../../shared/shapes.ts";
 import type { Ids } from "./ids.ts";
 
 /** Where a node is listed: the file of the list, and how a message names that list. */
@@ -13,8 +15,9 @@ interface Place {
 }
 
 /**
- * The graph rules, from the loaded world alone (SpecCheck R1–R5, R9, R11, R12): ids, orphans, scope, names, what and
- * why, the rules tsc leaves to check, uses of deprecated nodes. Pure: reads nothing but the world; every violation is one finding.
+ * The graph rules, from the loaded world alone (SpecCheck R1–R5, R9, R11–R14): ids, orphans, scope, names, what and
+ * why, the rules tsc leaves to check, uses of deprecated nodes and entities, entities' visibility and field names.
+ * Pure: reads nothing but the world; every violation is one finding.
  */
 export function checkDataRules(
   world: LoadedWorld,
@@ -24,6 +27,7 @@ export function checkDataRules(
   const typeErrors = typeErrorFiles.size > 0;
   // SpecCheck R1 first: every other rule skips the nodes whose id is duplicated.
   const judged = world.nodes.filter((node) => !ids.duplicated.has(node.spec.id));
+  const entities = world.entities.filter((entity) => !ids.duplicated.has(entity.spec.id));
   return [
     // DataRules R4 re-checks what tsc checks of defineWorld's name: after a type error in the world file it would
     // only repeat tsc; a name tsc cannot judge (a const typed string) still gets it after one elsewhere.
@@ -36,8 +40,13 @@ export function checkDataRules(
     // SpecCheck R5 re-checks tsc's rules for what tsc could not decide; after a type error it would only repeat tsc.
     ...(typeErrors ? [] : judged.flatMap((node) => formatRules(world, ids, node))),
     ...judged.flatMap((node) => whatAndWhy(node, typeErrors)),
+    ...entities.flatMap((entity) => whatAndWhy(entity, typeErrors)),
+    ...entities.flatMap(blankDeprecation),
     ...judged.flatMap((node) => deprecations(world, ids, node)),
     ...judged.flatMap((node) => contracts(world, ids, node, typeErrors)),
+    ...judged.flatMap((node) => portShapes(world, ids, node)),
+    ...entities.flatMap((entity) => fieldShapes(world, ids, entity)),
+    ...entities.flatMap((entity) => fieldNames(entity, typeErrors)),
   ];
 }
 
@@ -58,7 +67,7 @@ function worldName(world: LoadedWorld): Finding[] {
 function duplicateIds(world: LoadedWorld, _ids: Ids): Finding[] {
   const first = new Map<string, string>([[world.id, `the world (${world.definedIn})`]]);
   const findings: Finding[] = [];
-  for (const node of world.nodes) {
+  for (const node of [...world.nodes, ...world.entities]) {
     const holder = first.get(node.spec.id);
     if (holder === undefined) {
       first.set(node.spec.id, `${node.path} (${node.file})`);
@@ -99,7 +108,7 @@ function repeatedListings(world: LoadedWorld, ids: Ids): Finding[] {
       seen.set(listing.node, here);
       continue;
     }
-    const node = ids.byId(listing.node);
+    const node = ids.byId(listing.node) ?? ids.entityById(listing.node);
     findings.push({
       severity: "error",
       ...locate(here),
@@ -128,18 +137,26 @@ function orphanName(world: LoadedWorld, id: string): string {
   return world.orphans.find((orphan) => orphan.id === id)?.name ?? id;
 }
 
+/** A node's or entity's parent, or undefined at the top level. */
+function parentOf(world: LoadedWorld, of: LoadedNode | LoadedEntity): LoadedNode | undefined {
+  return of.parent === null ? undefined : world.nodes[of.parent];
+}
+
 /** How a message names a uses edge: `Orders uses Stock.reserve, Stock.release`. */
 function usesEdge(node: LoadedNode, target: string, ports: readonly string[]): string {
   return `${node.spec.name} uses ${ports.map((port) => `${target}.${port}`).join(", ")}`;
 }
 
-/** SpecCheck R3: a uses edge targets a sibling or an ancestor's sibling, top level included; never a node inside one. */
+/**
+ * SpecCheck R3: a uses edge targets a sibling or an ancestor's sibling, top level included; never a node inside one.
+ * An entity's data port likewise: the entity is in scope as a node there would be.
+ */
 function scope(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
   const findings: Finding[] = [];
   const error = (rule: string, fix: string) => findings.push(nodeError(node, rule, fix));
   for (const edge of node.spec.edges ?? []) {
     if (edge.kind !== "uses" || ids.duplicated.has(edge.to)) continue;
-    const target = ids.byId(edge.to);
+    const target = ids.byId(edge.to) ?? ids.entityById(edge.to);
     if (!target) {
       const name = orphanName(world, edge.to);
       error(
@@ -150,25 +167,31 @@ function scope(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
     }
     if (inScope(world, node, target)) continue;
     const edgeName = usesEdge(node, target.spec.name, edge.port);
-    if (target === node || isAncestor(world, target, node)) {
+    if (target === node || (target.kind === "node" && isAncestor(world, target, node))) {
       error(
         `${edgeName}, ${target === node ? "its own port" : "a port of its own ancestor"}; a node uses only its siblings and its ancestors' siblings`,
         "use the port of a sibling instead, or drop the edge",
       );
       continue;
     }
-    const parent = target.parent === null ? undefined : world.nodes[target.parent];
+    const parent = parentOf(world, target);
+    const dome = parent?.spec.name ?? "its parent";
     error(
       `${edgeName}, but ${target.path} is inside ${parent?.path ?? "another node"}; a node uses only its siblings and its ancestors' siblings`,
-      `expose the port through ${parent?.spec.name ?? "its parent"}'s ports and use that, or move ${node.spec.name} into ${parent?.spec.name ?? "that dome"}`,
+      target.kind === "entity"
+        ? `expose its data port through ${dome}'s ports and use that, or move ${target.spec.name} up`
+        : `expose the port through ${dome}'s ports and use that, or move ${node.spec.name} into ${parent?.spec.name ?? "that dome"}`,
     );
   }
   return findings;
 }
 
-/** Whether `target` is a sibling of `node` or of one of its ancestors, never the node or an ancestor itself. */
-function inScope(world: LoadedWorld, node: LoadedNode, target: LoadedNode): boolean {
-  for (let at: LoadedNode | undefined = node; at; at = at.parent === null ? undefined : world.nodes[at.parent]) {
+/**
+ * Whether `target` is a sibling of `node` or of one of its ancestors, never the node or an ancestor itself; `node`
+ * may be an entity, seen from its place in the tree, and `target` an entity, in scope as a node there would be.
+ */
+function inScope(world: LoadedWorld, node: LoadedNode | LoadedEntity, target: LoadedNode | LoadedEntity): boolean {
+  for (let at: LoadedNode | LoadedEntity | undefined = node; at; at = parentOf(world, at)) {
     if (at === target) return false;
     if (target.parent === at.parent) return true;
   }
@@ -180,8 +203,11 @@ function siblingNames(world: LoadedWorld, ids: Ids): Finding[] {
   const findings: Finding[] = [];
   const parents = [null, ...world.nodes.map((node) => node.index)];
   for (const parent of parents) {
-    const named = new Map<string, LoadedNode>();
-    for (const child of childrenOf(world, parent)) {
+    const named = new Map<string, LoadedNode | LoadedEntity>();
+    const entities = (parent === null ? world.topEntities : (world.nodes[parent]?.entities ?? [])).flatMap(
+      (index) => world.entities[index] ?? [],
+    );
+    for (const child of [...childrenOf(world, parent), ...entities]) {
       if (ids.duplicated.has(child.spec.id)) continue;
       const first = named.get(child.spec.name);
       if (!first) {
@@ -192,7 +218,7 @@ function siblingNames(world: LoadedWorld, ids: Ids): Finding[] {
         nodeError(
           child,
           `${child.path} is the name of two siblings, in ${first.file} and ${child.file}`,
-          "rename one of the two exports, or move one node into another dome",
+          "rename one of the two exports, or move one of them into another dome",
         ),
       );
     }
@@ -205,7 +231,7 @@ function formatRules(world: LoadedWorld, _ids: Ids, node: LoadedNode): Finding[]
   const spec = node.spec;
   const findings: Finding[] = [];
   const error = (rule: string, fix: string) => findings.push(nodeError(node, rule, fix));
-  const isDome = childrenOf(world, node.index).length > 0;
+  const dome = isDome(node);
   const usesSomething =
     (spec.edges ?? []).some((edge) => edge.kind === "uses") ||
     world.placeholders.some((placeholder) => placeholder.users.includes(spec.id));
@@ -215,15 +241,15 @@ function formatRules(world: LoadedWorld, _ids: Ids, node: LoadedNode): Finding[]
   if (spec.abstract && implementsSomething) {
     error("an abstract node implements a contract", "drop its implements, or make it not abstract");
   }
-  if (spec.abstract && isDome) error("an abstract node has children", "move its children out, or make it not abstract");
-  if (spec.external && isDome) error("an external node has children", "move its children out, or make it not external");
+  if (spec.abstract && dome) error("an abstract node has children", "move its children out, or make it not abstract");
+  if (spec.external && dome) error("an external node has children", "move its children out, or make it not external");
   if (spec.external && node.parent !== null) {
     error("an external node is not at the top level", "list it in the world's children, or make it not external");
   }
   if (spec.externalType !== undefined && !spec.external) {
     error("externalType is set on a node that is not external", "drop externalType, or make the node external");
   }
-  if (isDome && !spec.abstract && usesSomething) {
+  if (dome && !spec.abstract && usesSomething) {
     error("a dome has uses edges; its behavior is its children", "move the uses to the child that needs them");
   }
   /** A field that must be a list of objects, as [position, object]; anything else is an error, never a crash. */
@@ -325,18 +351,24 @@ function portNames(spec: NodeSpec): string[] {
  * SpecCheck R12: a blank what or why is an error, an external's why too. A missing what, or a missing why on a node
  * that is not external, is tsc's; re-checked like R5, so left out after a type error.
  */
-function whatAndWhy(node: LoadedNode, typeErrors: boolean): Finding[] {
+function whatAndWhy(node: LoadedNode | LoadedEntity, typeErrors: boolean): Finding[] {
   const findings: Finding[] = [];
   const what: unknown = node.spec.what;
   const why: unknown = node.spec.why;
+  // An entity is never external: its why has no exception. Its findings name it an entity, with data examples.
+  const entity = node.kind === "entity";
+  const external = node.kind === "node" && node.spec.external;
+  const noun = entity ? "entity" : "node";
+  const whatExample = entity ? "A customer's order: its lines and totals." : "Counts what is on the shelf.";
+  const whyExample = entity ? "The one record of what was bought." : "So Orders never oversells.";
   const blank = (value: unknown) => typeof value === "string" && value.trim() === "";
   if (blank(what)) {
     findings.push(
-      nodeError(node, "what is blank", 'say what the node does, e.g. what: "Counts what is on the shelf."'),
+      nodeError(node, "what is blank", `say what the ${noun} ${entity ? "is" : "does"}, e.g. what: "${whatExample}"`),
     );
   } else if (what === undefined && !typeErrors) {
     findings.push(
-      nodeError(node, "the node has no what", 'say what it does, e.g. what: "Counts what is on the shelf."'),
+      nodeError(node, `the ${noun} has no what`, `say what it ${entity ? "is" : "does"}, e.g. what: "${whatExample}"`),
     );
   }
   if (blank(why)) {
@@ -344,21 +376,36 @@ function whatAndWhy(node: LoadedNode, typeErrors: boolean): Finding[] {
       nodeError(
         node,
         "why is blank",
-        node.spec.external
+        external
           ? "say why the node is part of the world, or drop the field"
-          : 'say why the node exists, e.g. why: "So Orders never oversells."',
+          : `say why the ${noun} exists, e.g. why: "${whyExample}"`,
       ),
     );
-  } else if (why === undefined && !node.spec.external && !typeErrors) {
+  } else if (why === undefined && !external && !typeErrors) {
     findings.push(
       nodeError(
         node,
-        "the node has no why",
-        'say why it exists, e.g. why: "So Orders never oversells.", or make it external',
+        `the ${noun} has no why`,
+        entity
+          ? `say why it exists, e.g. why: "${whyExample}"`
+          : `say why it exists, e.g. why: "${whyExample}", or make it external`,
       ),
     );
   }
   return findings;
+}
+
+/** SpecCheck R9: a blank deprecated note is an error, on a node or an entity alike; one that is no string is tsc's. */
+function blankDeprecation(node: LoadedNode | LoadedEntity): Finding[] {
+  const note: unknown = node.spec.deprecated;
+  if (typeof note !== "string" || note.trim() !== "") return [];
+  return [
+    nodeError(
+      node,
+      "deprecated is blank",
+      'say what to use instead, e.g. deprecated: "use Stock.reserve", or drop the field',
+    ),
+  ];
 }
 
 /**
@@ -368,25 +415,16 @@ function whatAndWhy(node: LoadedNode, typeErrors: boolean): Finding[] {
  * None when the node is under a deprecation itself. A blank note is an error; one that is not a string is tsc's.
  */
 function deprecations(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
-  const findings: Finding[] = [];
-  const note: unknown = node.spec.deprecated;
-  if (typeof note === "string" && note.trim() === "") {
-    findings.push(
-      nodeError(
-        node,
-        "deprecated is blank",
-        'say what to use instead, e.g. deprecated: "use Stock.reserve", or drop the field',
-      ),
-    );
-  }
+  const findings: Finding[] = blankDeprecation(node);
   // A deprecated node, or one in a deprecated dome, is on its way out with what it uses.
   if (deprecationOf(world, node)) return findings;
   const warn = (line: number | undefined, rule: string, fix: string) =>
     findings.push({ severity: "warning", ...locate({ file: node.file, line }), node: node.path, rule, fix });
   for (const [index, edge] of (node.spec.edges ?? []).entries()) {
-    const target = ids.byId(edge.to);
+    const target = ids.byId(edge.to) ?? (edge.kind === "uses" ? ids.entityById(edge.to) : undefined);
     if (!target) continue;
     if (edge.kind === "implements") {
+      if (target.kind !== "node") continue;
       const deprecation = deprecationOf(world, target);
       if (deprecation) {
         warn(
@@ -404,6 +442,170 @@ function deprecations(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[]
         "use what the note names instead, or drop the edge",
       );
     }
+  }
+  return findings;
+}
+
+// ─── Entities ────────────────────────────────────────────────────────────
+
+/**
+ * SpecCheck R13: the entities a node may name in its port shapes besides those in its scope: those passed by the
+ * ports it uses (named by the port's shapes, or the entity a data port leads to, PortPath) and by the ports it
+ * inherits from contracts it implements. An entity's own data port needs no entry: an in-scope one is in scope, and
+ * an out-of-scope one is R3's error.
+ */
+function passedTo(world: LoadedWorld, ids: Ids, node: LoadedNode): Set<string> {
+  const passed = new Set<string>();
+  for (const edge of node.spec.edges ?? []) {
+    const target = ids.byId(edge.to);
+    if (!target) continue;
+    if (edge.kind === "uses") {
+      for (const port of edge.port) {
+        const lead = leadOf(world, target, port);
+        for (const id of entityIdsOfPort(lead.port)) passed.add(id);
+        if (lead.entity) passed.add(lead.entity.spec.id);
+      }
+    } else {
+      for (const port of target.spec.ports ?? []) for (const id of entityIdsOfPort(port)) passed.add(id);
+    }
+  }
+  return passed;
+}
+
+/** How a message names where an entity is: `Shop/Orders/Order, inside Shop/Orders`, or at the top level. */
+function entityPlace(world: LoadedWorld, entity: LoadedEntity): string {
+  const parent = parentOf(world, entity);
+  return parent ? `${entity.path} is inside ${parent.path}` : `${entity.path} is at the top level`;
+}
+
+/** SpecCheck R2, R9: an entity named in a shape that the world never reaches, as an error at the item naming it. */
+function unreached(
+  world: LoadedWorld,
+  subject: LoadedNode | LoadedEntity,
+  name: string,
+  id: string,
+  at: Line,
+): Finding {
+  const orphan = orphanName(world, id);
+  return nodeError(
+    subject,
+    `${name} names ${orphan}, which is not reachable from the world`,
+    `list ${orphan} in the world or in a dome in scope, or name another entity`,
+    at,
+  );
+}
+
+/**
+ * SpecCheck R9 for a shape: naming a deprecated entity is a warning at the item naming it, unless the one naming it
+ * is under a deprecation itself; none otherwise.
+ */
+function namesDeprecated(
+  world: LoadedWorld,
+  subject: LoadedNode | LoadedEntity,
+  name: string,
+  entity: LoadedEntity,
+  at: Line,
+): Finding[] {
+  const deprecation = deprecationOf(world, entity);
+  if (!deprecation || deprecationOf(world, subject)) return [];
+  const rule = `${name} names ${entity.spec.name}, but ${deprecation.by.path} is deprecated: ${deprecation.note}`;
+  return [nodeWarning(subject, rule, "name what the note names instead", at)];
+}
+
+/** Where an item of a node or entity was written: at its line, else at the node() or entity() call. */
+type Line = { readonly file: string; readonly line?: number | undefined };
+
+/**
+ * SpecCheck R13, R2, R9 for a node's port shapes: each entity named is reachable and visible to the node (in its uses
+ * scope, or passed by a port it uses or inherits); naming a deprecated one is a warning, unless the node is under a
+ * deprecation itself. At the port. A dome port's shapes are its child's, judged there.
+ */
+function portShapes(world: LoadedWorld, ids: Ids, node: LoadedNode): Finding[] {
+  const findings: Finding[] = [];
+  const ports = Array.isArray(node.spec.ports) ? node.spec.ports : [];
+  let passed: Set<string> | undefined;
+  for (const [index, port] of ports.entries()) {
+    if (!port || port.delegate) continue;
+    const at = { file: node.file, line: node.places?.ports[index] ?? node.line };
+    const name = `${node.spec.name}.${port.name}`;
+    for (const id of entityIdsOfPort(port)) {
+      if (ids.duplicated.has(id)) continue;
+      const entity = ids.entityById(id);
+      if (!entity) {
+        findings.push(unreached(world, node, name, id, at));
+        continue;
+      }
+      passed ??= passedTo(world, ids, node);
+      if (!inScope(world, node, entity) && !passed.has(id)) {
+        const parent = parentOf(world, entity);
+        findings.push(
+          nodeError(
+            node,
+            `${name} names ${entity.spec.name}, but ${entityPlace(world, entity)}; a node names only entities among its siblings and its ancestors' siblings, or ones passed by a port it uses`,
+            `use a port of ${parent?.spec.name ?? "its parent"} that passes ${entity.spec.name}, or move ${entity.spec.name} up`,
+            at,
+          ),
+        );
+        continue;
+      }
+      findings.push(...namesDeprecated(world, node, name, entity, at));
+    }
+  }
+  return findings;
+}
+
+/**
+ * SpecCheck R13, R2, R9 for an entity's fields: each entity named is reachable and in the entity's own scope; naming a
+ * deprecated one is a warning, unless the entity is under a deprecation itself. At the field.
+ */
+function fieldShapes(world: LoadedWorld, ids: Ids, entity: LoadedEntity): Finding[] {
+  const findings: Finding[] = [];
+  const fields = Array.isArray(entity.spec.fields) ? entity.spec.fields : [];
+  for (const [index, field] of fields.entries()) {
+    const at = { file: entity.file, line: entity.places?.fields[index] ?? entity.line };
+    const name = `${entity.spec.name}.${String(field?.name)}`;
+    for (const id of entityIdsIn(field?.shape)) {
+      if (ids.duplicated.has(id)) continue;
+      const other = ids.entityById(id);
+      if (!other) {
+        findings.push(unreached(world, entity, name, id, at));
+      } else if (other !== entity && !inScope(world, entity, other)) {
+        findings.push(
+          nodeError(
+            entity,
+            `${name} names ${other.spec.name}, but ${entityPlace(world, other)}; an entity names only entities among its siblings and its ancestors' siblings`,
+            `move ${other.spec.name} up to where both can see it, or describe the field in prose`,
+            at,
+          ),
+        );
+      } else {
+        findings.push(...namesDeprecated(world, entity, name, other, at));
+      }
+    }
+  }
+  return findings;
+}
+
+/**
+ * SpecCheck R14: field names are not empty and not `__proto__`; one starting with `$` is tsc's, re-checked like R5,
+ * so left out after a type error.
+ */
+function fieldNames(entity: LoadedEntity, typeErrors: boolean): Finding[] {
+  const findings: Finding[] = [];
+  const fields = Array.isArray(entity.spec.fields) ? entity.spec.fields : [];
+  for (const [index, field] of fields.entries()) {
+    const name = String(field?.name);
+    const reason =
+      name.trim() === ""
+        ? "is empty"
+        : name === "__proto__"
+          ? "is __proto__, which sets the prototype instead of naming a field"
+          : name.startsWith("$") && !typeErrors
+            ? "starts with $, which is reserved"
+            : undefined;
+    if (!reason) continue;
+    const at = { file: entity.file, line: entity.places?.fields[index] ?? entity.line };
+    findings.push(nodeError(entity, `field name "${name}" ${reason}`, "rename the field", at));
   }
   return findings;
 }

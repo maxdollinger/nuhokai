@@ -152,7 +152,10 @@ test("CheckWorld R6: a load error beside an unrelated tsc error in its file stay
   // A cast and a call on one line are two breaks: the cast's finding (with its fix) does not stand for the call.
   const castAndCall = await world();
   const example = join(castAndCall, "nuhokai/example.ts");
-  writeFileSync(example, readFileSync(example, "utf8").replace("source: [],", "source: [] as [], group: String(1),"));
+  writeFileSync(
+    example,
+    readFileSync(example, "utf8").replace("source: [],\n  ports", "source: [] as [], group: String(1),\n  ports"),
+  );
   const both = (await check(castAndCall)).out;
   expect(both).toHaveLength(3);
   // One line, so ordered by rule.
@@ -166,15 +169,15 @@ test("CheckWorld R6: a load error beside an unrelated tsc error in its file stay
   writeFileSync(
     spreadIndex,
     readFileSync(spreadIndex, "utf8")
-      .replace("children: [Example]", "children: [Example, ...kids]")
+      .replace("children: [Example, Greeting]", "children: [Example, Greeting, ...kids]")
       .replace(
-        'import { Example } from "./example.ts";',
-        'import { Example } from "./example.ts";\nimport { kids } from "./kids.ts";',
+        'import { Example, Greeting } from "./example.ts";',
+        'import { Example, Greeting } from "./example.ts";\nimport { kids } from "./kids.ts";',
       ),
   );
   const spreadOut = (await check(spread)).out;
   expect(spreadOut).toHaveLength(2);
-  expect(spreadOut[0]).toContain("a child is a node reference, not a string");
+  expect(spreadOut[0]).toContain("a child is a node or entity reference, not a string");
   expect(spreadOut[1]).toBe("failed: 1 error, 0 warnings");
 
   // A world re-exported from another file: its id's load error is at w.ts, beside tsc's there, so one finding.
@@ -192,9 +195,9 @@ test("CheckWorld R6: a load error beside an unrelated tsc error in its file stay
 
   const notAList = await world();
   const index = join(notAList, "nuhokai/index.ts");
-  writeFileSync(index, readFileSync(index, "utf8").replace("children: [Example]", "children: Example"));
+  writeFileSync(index, readFileSync(index, "utf8").replace("children: [Example, Greeting]", "children: Example"));
   expect((await check(notAList)).out).toEqual([
-    "error: <root>/nuhokai/index.ts:10: the world's children is not a list of nodes: children: [A, B]",
+    "error: <root>/nuhokai/index.ts:10: the world's children is not a list of nodes and entities: children: [A, B]",
     "failed: 1 error, 0 warnings",
   ]);
 });
@@ -230,7 +233,10 @@ test("DataRules R4 waits only for a tsc error in the world file: a blank name ts
       .replace("/** The world", 'const blank: string = "  ";\n\n/** The world'),
   );
   const example = join(root, "nuhokai/example.ts");
-  writeFileSync(example, readFileSync(example, "utf8").replace("source: [],", "source: [], deprecated: 1,"));
+  writeFileSync(
+    example,
+    readFileSync(example, "utf8").replace("source: [],\n  ports", "source: [], deprecated: 1,\n  ports"),
+  );
   const result = await check(root);
   expect(result.out).toHaveLength(3);
   expect(result.out[0]).toStartWith("error: <root>/nuhokai/example.ts:");

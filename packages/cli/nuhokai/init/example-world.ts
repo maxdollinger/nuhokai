@@ -5,7 +5,7 @@ import { Path } from "../path/path.ts";
 /** The authored example a new world starts with. Owns its bytes. */
 export const ExampleWorld = node({
   id: "01a17290-3f10-7c52-b7f0-5c28d914ae6b",
-  what: "Own the example world: world file under a fresh world id, plus one node, Example, in its own file.",
+  what: "Own the example world: world file under a fresh world id, plus one node, Example, and one entity, Greeting, in their own file.",
   why: "So a new world loads and checks at once and shows how a node is written. Writes only into the given directory; never picks where a world goes.",
   source: ["src/init/example-world.ts"],
   ports: {
@@ -24,17 +24,17 @@ export const ExampleWorld = node({
     },
     {
       id: "R2",
-      text: "Files type-check and load as a world of exactly one node, Example, whose file shows a port, a tbd port and a uses edge.",
+      text: "Files type-check and load as a world of exactly one node, Example, and one entity, Greeting, whose file shows a port passing the entity, the entity's fields, a tbd port and a uses edge.",
     },
     {
       id: "R3",
-      text: "Only the world id varies per run (fresh uuidv7); all else, Example's id included, is a constant template; no timestamps.",
+      text: "Only the world id varies per run (fresh uuidv7); all else, Example's and Greeting's ids included, is a constant template; no timestamps.",
     },
     { id: "C1", kind: "constraint", text: "Empty children are invalid; the example's never are." },
   ],
   testCases: [
     {
-      text: "Written files type-check and load as one node, Example, showing a port, a tbd port and a uses edge.",
+      text: "Written files type-check and load as one node, Example, and one entity, Greeting, showing a port passing Greeting, a tbd port and a uses edge.",
       demonstrates: ["R2"],
     },
     {

@@ -46,7 +46,8 @@ test("Tree R1, R2: the example world's top level, one line per node, Shop collap
     out: [
       "Postgres | (none) | The shared database: stores and queries the shop's data over SQL; run by ops, not built by us.",
       "AuditLog | (none) | Records who changed which entity and when, and answers that history. Why: So compliance can read it independent of the owning node.",
-      "Shop/ (2) | (none) | The shop backend: takes orders and manages stock for customers. Why: One boundary around everything a customer interacts with.",
+      "Shop/ (4) | (none) | The shop backend: takes orders and manages stock for customers. Why: One boundary around everything a customer interacts with.",
+      "◆ Buyer | (none) | Someone who buys: how to reach them. Why: Orders and notifications name the same buyer.",
     ],
     err: [],
   });
@@ -55,7 +56,7 @@ test("Tree R1, R2: the example world's top level, one line per node, Shop collap
 test("Tree R1, NodePath R3: a start node and its children; a collapsed dome's path is accepted as printed", async () => {
   const root = exampleWorld();
   const paths = (await tree(root, "Shop/")).out.map((line) => line.split(" | ")[0]);
-  expect(paths).toEqual(["Shop", "Shop/Orders", "Shop/Stock"]);
+  expect(paths).toEqual(["Shop", "Shop/Orders", "Shop/Stock", "◆ Shop/Order", "◆ Shop/OrderLine"]);
 });
 
 test("PrintTree R2: no world, or a file at nuhokai, is one failure line, failed, no result line", async () => {
@@ -118,4 +119,12 @@ test("Tree R3: siblings sharing a name both print; addressing them names nuhokai
     out: [],
     err: ["'Twin' names 2 siblings; `nuhokai check --path <root>` reports the clash"],
   });
+});
+
+test("Tree R7: an entity's path prints its one line; a mistyped one is corrected", async () => {
+  const root = exampleWorld();
+  expect((await tree(root, "Shop/Order")).out).toEqual([
+    "◆ Shop/Order | (none) | A customer's order: its lines and where it stands from checkout to delivery. Why: The one record of what was bought; stock and notifications refer to it, never copy it.",
+  ]);
+  expect((await tree(root, "Shop/Ordr")).err.join("")).toContain("did you mean");
 });

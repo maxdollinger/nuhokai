@@ -1,6 +1,7 @@
 import { node } from "../src/index.ts";
 import { AuditLog } from "./audit-log.ts";
 import { notifyCustomer } from "./holes.ts";
+import { Order, OrderLine } from "./order.ts";
 import { Stock } from "./stock.ts";
 
 export const Orders = node({
@@ -12,13 +13,14 @@ export const Orders = node({
     place: {
       kind: "call",
       purpose: "Place an order",
-      input: "cart lines",
-      output: "order id",
+      input: ["cart lines of", OrderLine],
+      output: Order,
       errors: ["out of stock"],
     },
-    cancelled: { kind: "event", purpose: "An order was cancelled", payload: "order id and its lines" },
+    cancelled: { kind: "event", purpose: "An order was cancelled", payload: Order },
   },
   implements: () => [AuditLog],
 }).edges({
-  uses: () => [Stock.reserve, notifyCustomer],
+  // Orders keeps orders itself: it works with Order and OrderLine directly through their data ports.
+  uses: () => [Order.data, OrderLine.data, Stock.reserve, notifyCustomer],
 });
