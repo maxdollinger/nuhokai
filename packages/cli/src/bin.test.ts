@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import packageJson from "../package.json" with { type: "json" };
 import { main } from "./bin.ts";
 import * as specCheck from "./check/spec-check/apply-rules.ts";
 import { checkCmd } from "./cli/commands/check.ts";
@@ -92,7 +93,15 @@ test("no argument prints usage on stdout and exits 0", async () => {
   const result = await printed([]);
   expect(result).toMatchObject({ code: 0, err: [] });
   expect(result.out).toHaveLength(1);
-  expect(result.out[0]).toStartWith("nuhokai — the world format toolchain");
+  expect(result.out[0]).toStartWith(`nuhokai ${packageJson.version} — the world format toolchain`);
+});
+
+test("version, --version and -V print the version alone and exit 0; usage lists version", async () => {
+  for (const word of ["version", "--version", "-V"]) {
+    expect(await printed([word])).toEqual({ code: 0, out: [packageJson.version], err: [] });
+  }
+  expect(await usage()).toContain("nuhokai version");
+  expect(await failed(["version", "x"])).toEqual([2, ["nuhokai: unexpected argument 'x'"]]);
 });
 
 test("an empty-string argument is an unknown command on stderr", async () => {

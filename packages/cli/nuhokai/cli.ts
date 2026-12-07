@@ -43,11 +43,11 @@ export const Cli = node({
     },
     {
       id: "R3",
-      text: "No argument, help, --help or -h → usage, exit 0. Usage lists every command with its argument form and a one-line description; `nuhokai <command> --help` (or -h) repeats that form and explains each positional argument and option, exit 0; after a command `help` is an ordinary argument. Usage and every command's help state the contract a reader parses by: each command's help its stdout lines' shape (Output), both where failures go (stderr, 'nuhokai <command>: ', an argument error followed by the help, a node path naming no node by one line alone, an unknown command by usage) and what each exit code means, so an agent learns them from --help alone. Unknown command → usage on stderr, exit 2.",
+      text: "No argument, help, --help or -h → usage, exit 0. Usage lists every command with its argument form and a one-line description; `nuhokai <command> --help` (or -h) repeats that form and explains each positional argument and option, exit 0; after a command `help` is an ordinary argument. Usage and every command's help state the contract a reader parses by: each command's help its stdout lines' shape (Output), both where failures go (stderr, 'nuhokai <command>: ', an argument error followed by the help, a node path naming no node by one line alone, an unknown command by usage) and what each exit code means, so an agent learns them from --help alone. Unknown command → usage on stderr, exit 2. Usage opens with the CLI's version from packages/cli/package.json; `nuhokai version`, --version or -V print that version alone, exit 0, any argument after it → usage error (2).",
     },
     {
       id: "R4",
-      text: "No loading, rule, tsc or writing logic in Cli: each command is its own node. Each command's Cmd imports its node only inside its run, called only when the command runs, so usage and help load none: bin.ts statically reaches only Cli's own files, Report and Failure.",
+      text: "No loading, rule, tsc or writing logic in Cli: each command is its own node. Each command's Cmd imports its node only inside its run, called only when the command runs, so usage and help load none: bin.ts statically reaches only Cli's own files, Report, Failure and package.json (data, for the version).",
     },
     {
       id: "R6",
@@ -79,6 +79,10 @@ export const Cli = node({
     },
     {
       text: "Usage and every command's help end with 'Exit codes: 0 ok, 1 …, 2 …' after the Failures line; each help shows its Output line, check's the finding format, tree's its Arguments: node.",
+      demonstrates: ["R3"],
+    },
+    {
+      text: "Usage opens with 'nuhokai <version> —' and lists `nuhokai version`; version, --version, -V print package.json's version alone, exit 0; `version x` → exit 2.",
       demonstrates: ["R3"],
     },
     {
@@ -134,7 +138,7 @@ export const Cli = node({
       demonstrates: ["R6", "R10"],
     },
     {
-      text: "Following bin.ts's static imports through the syntax tree (not `import type`, not import()) reaches only src/cli, Report, Failure and node: modules; a static import of a command node in a Cmd fails it.",
+      text: "Following bin.ts's static imports through the syntax tree (not `import type`, not import()) reaches only src/cli, Report, Failure, package.json and node: modules; a static import of a command node in a Cmd fails it.",
       demonstrates: ["R4"],
     },
   ],

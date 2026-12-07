@@ -34,13 +34,14 @@ stale. A test also type-checks a consumer world against the bundled declarations
 
 ## Commands
 
-| Command  | Purpose                                                                                      |
-| -------- | -------------------------------------------------------------------------------------------- |
-| `check`  | load the world, run tsc and the global rules, exit 1 on any error (warnings pass)            |
-| `init`   | write the world skeleton, the CLI-owned `tsconfig.json` and the `@nuhokai/world` types       |
-| `map`    | draw the world into `nuhokai/.generated/map.html`, a self-contained 3D map                   |
-| `review` | print a prompt for a coding agent to review a leaf against its spec; `--submit` its findings |
-| `tree`   | print the node hierarchy, one line per node: `path \| source \| what Why: why`               |
+| Command   | Purpose                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `check`   | load the world, run tsc and the global rules, exit 1 on any error (warnings pass)            |
+| `init`    | write the world skeleton, the CLI-owned `tsconfig.json` and the `@nuhokai/world` types       |
+| `map`     | draw the world into `nuhokai/.generated/map.html`, a self-contained 3D map                   |
+| `review`  | print a prompt for a coding agent to review a leaf against its spec; `--submit` its findings |
+| `tree`    | print the node hierarchy, one line per node: `path \| source \| what Why: why`               |
+| `version` | print the CLI's version (also `--version`, `-V`); the usage shows it in its first line       |
 
 `init` writes one folder, with everything the tool needs inside it:
 
