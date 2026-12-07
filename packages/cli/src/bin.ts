@@ -2,6 +2,7 @@
 
 import { statSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { version as VERSION } from "../package.json" with { type: "json" };
 import type { Args, Cmd, Flag, Option } from "./cli/cmd.ts";
 import { checkCmd } from "./cli/commands/check.ts";
 import { initCmd } from "./cli/commands/init.ts";
@@ -22,6 +23,9 @@ const HELP_FLAGS = ["--help", "-h"];
 
 /** Before a command the word is help too. */
 const HELP_WORDS = ["help", ...HELP_FLAGS];
+
+/** Before a command these print the CLI's version alone; after one they are ordinary arguments. */
+const VERSION_WORDS = ["version", "--version", "-V"];
 
 /** The one option every command takes: the project directory holding nuhokai/, instead of the cwd. */
 const PATH_OPTION: Option<string> = {
@@ -124,11 +128,14 @@ function contract(command: string): string[] {
 }
 
 function usage(commands: Commands): string {
-  const synopses = Object.entries(commands).map(([name, cmd]) => [synopsis(name, cmd), cmd.description] as const);
+  const synopses = [
+    ...Object.entries(commands).map(([name, cmd]) => [synopsis(name, cmd), cmd.description] as const),
+    ["nuhokai version", "Print the CLI's version (also --version, -V)"] as const,
+  ];
   // The synopsis column's width, so every description starts in one column.
   const width = Math.max(...synopses.map(([form]) => form.length)) + 2;
   return [
-    "nuhokai — the world format toolchain",
+    `nuhokai ${VERSION} — the world format toolchain`,
     "",
     "Usage: nuhokai <command> [--path <dir>] [arguments]",
     "",
@@ -270,6 +277,14 @@ export async function main(argv: readonly string[], stdin: Stdin = PROCESS_STDIN
   const [first, ...typed] = argv;
   if (first === undefined || HELP_WORDS.includes(first)) {
     console.log(usage(commands));
+    return 0;
+  }
+  if (VERSION_WORDS.includes(first)) {
+    if (typed.length > 0) {
+      console.error(`nuhokai: unexpected argument '${plainText(typed[0] ?? "")}'\n\n${usage(commands)}`);
+      return 2;
+    }
+    console.log(VERSION);
     return 0;
   }
   const cmd = Object.hasOwn(commands, first) ? commands[first] : undefined;

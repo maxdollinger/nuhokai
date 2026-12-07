@@ -88,8 +88,11 @@ function offences(file: SourceFile): string[] {
   return found;
 }
 
-/** What bin.ts may load before a command runs (Cli R4): Cli's own files, Report and the Failure helpers it is built on. */
-const USAGE_MODULES = /^(?:bin\.ts|cli\/.+|shared\/report\.ts|shared\/failure\.ts)$/;
+/**
+ * What bin.ts may load before a command runs (Cli R4): Cli's own files, Report and the Failure helpers it is built on,
+ * and package.json, data without code, for the version usage prints.
+ */
+const USAGE_MODULES = /^(?:bin\.ts|cli\/.+|shared\/report\.ts|shared\/failure\.ts|\.\.\/package\.json)$/;
 
 /**
  * Every module `from` loads, itself and transitively: relative imports as paths under src, others as written. An
